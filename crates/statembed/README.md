@@ -21,7 +21,7 @@ A model with another weight type or tokenizer is refused when it is loaded.
 |---------|---------|--------------|
 | `simd` | ✅ | Uses SIMD instructions (via `wide`) to accumulate and divide token vectors. |
 | `hf-hub` | ❌ | Enables downloading models directly from the Hugging Face Hub. |
-| `rayon` | ❌ | Tokenizes and pools the sequences of each batch in parallel. Without it, they are processed one after the other. |
+| `rayon` | ✅ | Tokenizes and pools the sequences of each batch in parallel. Without it, they are processed one after the other. |
 
 
 
@@ -128,7 +128,7 @@ Benchmarks use Criterion and live in `benches/`:
 
 ```bash
 cargo bench -p statembed --bench embed_benchmark
-cargo bench -p statembed --features rayon --bench embed_benchmark   # parallel pooling
+cargo bench -p statembed --no-default-features --features simd --bench embed_benchmark   # one thread
 ```
 
 `init_benchmark` and `components_benchmark` also use the 32M and 128M models in `testfiles/init_benches/32M` and `testfiles/init_benches/128M`. Those files are too large for the repository and are ignored by git. A model that is not on disk is skipped.

@@ -5,8 +5,8 @@
 //! WordPiece or a Unigram tokenizer. Embeddings are produced via mean-pooling over
 //! token-level vectors and can optionally be L2-normalized.
 //!
-//! Texts are embedded in batches. With the `rayon` feature, the sequences of
-//! each batch are pooled in parallel; without it, they are pooled one after the other.
+//! Texts are embedded in batches. With the `rayon` feature (on by default), the texts of
+//! each batch are tokenized and pooled in parallel; without it, one after the other.
 //!
 //! The unknown token of a WordPiece tokenizer is removed before pooling. The model file is
 //! memory-mapped, and it must not be modified while the model is loaded.

@@ -30,7 +30,7 @@ unicode-segmentation = "1.13"
 unicode_categories = "0.1.1"
 
 [features]
-default = ["simd"]
+default = ["simd", "rayon"]
 hf-hub = ["dep:hf-hub", "dep:dirs"]
 simd = ["dep:wide"]
 rayon = ["dep:rayon"]
