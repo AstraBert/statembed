@@ -8,6 +8,7 @@ ids only.
 Build the implementations first (for example with `run.py`).
 """
 import argparse
+import json
 import random
 import subprocess
 import sys
@@ -45,6 +46,17 @@ def corpus():
     return lines
 
 
+def added_token_lines(model):
+    """Lines that join the model's added tokens with each other, cut short, and with other text."""
+    spec = json.loads((Path(model) / "tokenizer.json").read_text(encoding="utf-8"))
+    added = [t["content"] for t in spec.get("added_tokens", [])]
+    lines = ["word \u4e2d " * 9000, "a" * 250 + " " + "\u00e9" * 101]
+    for a, b, c in zip(added, added[1:], added[2:]):
+        lines.append(f"{a}{b} {c}x{b[:-1]}")
+        lines.append(f"Ab{b[:-1]}{a}\u0301{b}\u7684{c}")
+    return lines
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--impl", default="blood")
@@ -53,7 +65,7 @@ def main():
     args = ap.parse_args()
     impls = tomllib.loads((HERE / "impls.toml").read_text())["impls"]
 
-    lines = corpus()
+    lines = corpus() + added_token_lines(args.model)
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp) / "unicode.txt"
         path.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="")
