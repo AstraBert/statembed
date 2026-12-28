@@ -1,0 +1,57 @@
+namespace statembed
+
+/// The embedding matrix, decoded to a flat `f32` table of `vocab` rows by `dim` columns.
+pub struct Table {
+    values: Vec<f32>
+    vocab: u64
+    dim: u64
+}
+
+pub struct BadModel {
+    why: str
+}
+
+/// Decodes the `embeddings` tensor of a safetensors file held in `file`. Only `F32` for now.
+pub fn Table.parse(file: [u8]) -> Table fails { BadModel, std.json.Bad } {
+    if file.len < 8 { fail BadModel { why: "file is shorter than its header size" } }
+    let header_len = read_u64_le(file, 0)
+    if header_len > file.len - 8 { fail BadModel { why: "header does not fit in the file" } }
+    let data_start = 8 + header_len
+
+    let tensor = std.json.Cursor.new(file[8u64..data_start]).field("embeddings")?
+    if tensor.field("dtype")?.as_str()? != "F32" { fail BadModel { why: "only F32 is supported" } }
+    let shape = tensor.field("shape")?
+    let vocab = shape.index(0)?.as_u64()?
+    let dim = shape.index(1)?.as_u64()?
+    let offsets = tensor.field("data_offsets")?
+    let start = offsets.index(0)?.as_u64()?
+    let end = offsets.index(1)?.as_u64()?
+
+    let count = vocab * dim
+    if end < start || end - start != count * 4 || end > file.len - data_start {
+        fail BadModel { why: "tensor offsets do not match the shape or the file" }
+    }
+    Table { values: decode_f32(file[data_start + start..data_start + end], count), vocab, dim }
+}
+
+priv fn read_u32_le(b: [u8], at: u64) -> u32 {
+    b[at].to_u32() | (b[at + 1].to_u32() << 8) | (b[at + 2].to_u32() << 16) | (b[at + 3].to_u32() << 24)
+}
+
+priv fn read_u64_le(b: [u8], at: u64) -> u64 {
+    read_u32_le(b, at).to_u64() | (read_u32_le(b, at + 4).to_u64() << 32)
+}
+
+priv fn decode_f32(bytes: [u8], count: u64) -> Vec<f32> {
+    let out: Vec<f32> = Vec.filled(count, 0.0f32)
+    let i: u64 = 0
+    while i + 8 <= count {
+        std.simd.f32x8.load(bytes, i * 4).store_slice(mut out, i)
+        i += 8
+    }
+    while i < count {
+        out[i] = std.f32.from_bits(read_u32_le(bytes, i * 4))
+        i += 1
+    }
+    out
+}

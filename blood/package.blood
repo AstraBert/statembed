@@ -1,0 +1,5 @@
+Package {
+    name: "statembed"
+    version: "0.1.0"
+    entry: "statembed.bench.main"
+}
