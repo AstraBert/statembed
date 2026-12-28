@@ -5,6 +5,7 @@ use bitcannon::classify::mask;
 use std::fmt::Write as _;
 use unicode_categories::UnicodeCategories;
 use unicode_normalization::char::{canonical_combining_class, decompose_canonical};
+use unicode_segmentation::UnicodeSegmentation;
 
 const HANGUL: std::ops::RangeInclusive<u32> = 0xAC00..=0xD7A3;
 
@@ -27,6 +28,79 @@ fn ranges(f: impl Fn(char) -> bool) -> Vec<u32> {
                 Some(end) if *end + 1 == c => *end = c,
                 _ => out.extend([c, c]),
             }
+        }
+    }
+    out
+}
+
+/// Whether the parts form a single extended grapheme cluster.
+fn joined(parts: &[char]) -> bool {
+    parts.iter().collect::<String>().graphemes(true).count() == 1
+}
+
+/// The grapheme break properties of `c` as bit flags, found by asking `unicode-segmentation`
+/// which neighbours `c` joins. The bits match the constants in `graphemes.blood`.
+fn grapheme_class(c: char) -> u32 {
+    const CONTROL: u32 = 1;
+    const EXTEND: u32 = 2;
+    const PREPEND: u32 = 4;
+    const L: u32 = 8;
+    const V: u32 = 16;
+    const T: u32 = 32;
+    const PICTOGRAPHIC: u32 = 64;
+    const CONSONANT: u32 = 128;
+    const LINKER: u32 = 256;
+    const INCB_EXTEND: u32 = 512;
+    const SPACING: u32 = 1024;
+    // Hangul syllables and CR, LF, ZWJ and regional indicators are handled by their code points
+    if ('\u{ac00}'..='\u{d7a3}').contains(&c) {
+        return 0;
+    }
+    if !joined(&[c, '\u{301}']) {
+        return CONTROL;
+    }
+    let mut class = 0;
+    if joined(&['a', c]) {
+        class |= EXTEND; // Extend, ZWJ and SpacingMark
+        // unlike the others, a spacing mark ends a pictograph sequence
+        if c != '\u{200d}' && !joined(&['\u{a9}', c, '\u{200d}', '\u{a9}']) {
+            class |= SPACING;
+        }
+    } else if joined(&['\u{1100}', c]) {
+        // joins a leading jamo: it is a leading jamo or a vowel
+        class |= if joined(&['\u{1161}', c]) { V } else { L };
+    } else if joined(&['\u{11a8}', c]) {
+        class |= T;
+    }
+    if joined(&[c, 'a']) {
+        class |= PREPEND;
+    }
+    if joined(&[c, '\u{200d}', '\u{1f600}']) {
+        class |= PICTOGRAPHIC;
+    }
+    if joined(&[c, '\u{94d}', '\u{915}']) && joined(&['\u{915}', '\u{94d}', c]) {
+        class |= CONSONANT;
+    }
+    if joined(&['\u{915}', c, '\u{915}']) {
+        class |= LINKER;
+    } else if joined(&['\u{915}', '\u{94d}', c, '\u{915}']) {
+        class |= INCB_EXTEND;
+    }
+    class
+}
+
+/// Sorted `[start, end, class]` triples of the characters with a non-zero class.
+fn class_ranges(f: impl Fn(char) -> u32) -> Vec<u32> {
+    let mut out: Vec<u32> = Vec::new();
+    for c in (0..=0x10FFFF).filter_map(char::from_u32) {
+        let class = f(c);
+        let c = c as u32;
+        if class == 0 {
+            continue;
+        }
+        match out.rchunks_exact_mut(3).next() {
+            Some([_, end, last]) if *end + 1 == c && *last == class => *end = c,
+            _ => out.extend([c, c, class]),
         }
     }
     out
@@ -91,6 +165,8 @@ fn main() {
         v
     });
     emit_map(&mut out, "LOWER", "Lowercase mapping (`char::to_lowercase`)", |c| c.to_lowercase().collect());
+
+    emit(&mut out, "GRAPHEME", "Grapheme break classes as [start, end, flags] triples.", &class_ranges(grapheme_class));
 
     let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tables.blood");
     std::fs::write(path, out).unwrap();

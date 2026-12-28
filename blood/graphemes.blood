@@ -1,0 +1,92 @@
+namespace statembed
+
+// Bit flags of the GRAPHEME table.
+priv const CONTROL: u32 = 1
+priv const EXTEND: u32 = 2
+priv const PREPEND: u32 = 4
+priv const JAMO_L: u32 = 8
+priv const JAMO_V: u32 = 16
+priv const JAMO_T: u32 = 32
+priv const PICTOGRAPHIC: u32 = 64
+priv const CONSONANT: u32 = 128
+priv const LINKER: u32 = 256
+priv const INCB_EXTEND: u32 = 512
+priv const SPACING: u32 = 1024
+
+priv fn grapheme_class(c: u32) -> u32 {
+    let lo: u64 = 0
+    let hi: u64 = GRAPHEME.len() / 3
+    while lo < hi {
+        let mid = (lo + hi) / 2
+        if GRAPHEME[3 * mid + 1] < c { lo = mid + 1 } else { hi = mid }
+    }
+    if lo < GRAPHEME.len() / 3 && GRAPHEME[3 * lo] <= c { GRAPHEME[3 * lo + 2] } else { 0 }
+}
+
+/// What the extended grapheme cluster rules (UAX 29) remember about the characters so far.
+pub struct Clusters {
+    previous: u32 = 0
+    class: u32 = 0
+    started: bool = false
+    /// Regional indicators in a row, ending at the previous character.
+    flags: u64 = 0
+    /// The cluster ends in a pictograph and extending characters, then maybe a joiner.
+    pictograph: bool = false
+    joiner: bool = false
+    /// An Indic consonant, then extending characters, with or without a linker among them.
+    consonant: bool = false
+    linked: bool = false
+}
+
+/// Takes the next character and tells whether a cluster boundary comes before it.
+pub fn Clusters.push(mut s: Clusters, c: u32) -> bool {
+    let class = if c < 127 {
+        if c < 32 { CONTROL } else { 0 }
+    } else {
+        grapheme_class(c)
+    }
+    let flag = c >= 0x1F1E6 && c <= 0x1F1FF
+    let boundary = s.started && !s.joins(c, class, flag)
+
+    if (class & PICTOGRAPHIC) != 0 {
+        s.pictograph = true
+        s.joiner = false
+    } else if c == 0x200D && s.pictograph && !s.joiner {
+        s.joiner = true
+    } else if !((class & EXTEND) != 0 && (class & SPACING) == 0 && !s.joiner) {
+        s.pictograph = false
+        s.joiner = false
+    }
+    if (class & CONSONANT) != 0 {
+        s.consonant = true
+        s.linked = false
+    } else if s.consonant && (class & LINKER) != 0 {
+        s.linked = true
+    } else if (class & INCB_EXTEND) == 0 {
+        s.consonant = false
+        s.linked = false
+    }
+    s.flags = if flag { s.flags + 1 } else { 0 }
+    s.previous = c
+    s.class = class
+    s.started = true
+    boundary
+}
+
+/// Whether `c` belongs to the same cluster as the characters before it.
+priv fn Clusters.joins(s: Clusters, c: u32, class: u32, flag: bool) -> bool {
+    let p = s.previous
+    if p == 13 && c == 10 { return true }
+    if (s.class & CONTROL) != 0 || (class & CONTROL) != 0 { return false }
+    // Hangul: precomposed syllables are LV when they have no final consonant
+    let syllable = c >= 0xAC00 && c <= 0xD7A3
+    let p_syllable = p >= 0xAC00 && p <= 0xD7A3
+    let p_lv = p_syllable && (p - 0xAC00) % 28 == 0
+    if (s.class & JAMO_L) != 0 && ((class & (JAMO_L | JAMO_V)) != 0 || syllable) { return true }
+    if ((s.class & JAMO_V) != 0 || p_lv) && (class & (JAMO_V | JAMO_T)) != 0 { return true }
+    if ((s.class & JAMO_T) != 0 || (p_syllable && !p_lv)) && (class & JAMO_T) != 0 { return true }
+    if (class & EXTEND) != 0 || (s.class & PREPEND) != 0 { return true }
+    if s.linked && (class & CONSONANT) != 0 { return true }
+    if s.joiner && (class & PICTOGRAPHIC) != 0 { return true }
+    flag && s.flags % 2 == 1
+}

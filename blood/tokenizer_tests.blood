@@ -26,3 +26,24 @@ test "spaces out chinese characters" {
 test "decomposes hangul" {
     assert normalized("\u{d55c}") == scalars("\u{1112}\u{1161}\u{11ab}")
 }
+
+/// The number of grapheme clusters.
+priv fn clusters(text: str) -> u64 {
+    let state = Clusters {}
+    let count: u64 = 0
+    let first = true
+    for c in text.chars() {
+        let c: u32 = c
+        if state.push(c) || first { count += 1 }
+        first = false
+    }
+    count
+}
+
+test "splits grapheme clusters" {
+    assert clusters("e\u{301}\r\n") == 2
+    assert clusters("\u{1f1ee}\u{1f1f9}\u{1f1ee}") == 2
+    assert clusters("\u{a9}\u{200d}\u{a9}") == 1
+    assert clusters("\u{a9}\u{903}\u{200d}\u{a9}") == 2
+    assert clusters("\u{915}\u{94d}\u{937}") == 1
+}
