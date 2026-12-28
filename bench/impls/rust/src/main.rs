@@ -1,4 +1,6 @@
-//! Reference implementation of the statembed bench contract (see bench/README.md).
+//! The bench contract (see bench/README.md) on the `statembed` crate. With
+//! `--tokenizer hf`, the Hugging Face `tokenizers` crate tokenizes instead: this is the
+//! reference that the other implementations are checked against.
 
 use statembed::StaticEmbedding;
 use std::fmt::Write as _;
@@ -12,6 +14,7 @@ struct Args {
     corpus: String,
     batch: usize,
     normalize: bool,
+    hf: bool,
     iters: usize,
     warmup: usize,
     out_emb: Option<String>,
@@ -24,6 +27,7 @@ fn parse_args() -> Args {
         corpus: String::new(),
         batch: 16,
         normalize: true,
+        hf: false,
         iters: 5,
         warmup: 1,
         out_emb: None,
@@ -37,6 +41,7 @@ fn parse_args() -> Args {
             "--corpus" => a.corpus = v(),
             "--batch" => a.batch = v().parse().unwrap(),
             "--normalize" => a.normalize = v() != "0",
+            "--tokenizer" => a.hf = v() == "hf",
             "--iters" => a.iters = v().parse().unwrap(),
             "--warmup" => a.warmup = v().parse().unwrap(),
             "--out-emb" => a.out_emb = Some(v()),
@@ -44,15 +49,16 @@ fn parse_args() -> Args {
             other => panic!("unknown argument {other}"),
         }
     }
-    assert!(!a.model.is_empty() && !a.corpus.is_empty(), "--model and --corpus are required");
+    assert!(
+        !a.model.is_empty() && !a.corpus.is_empty(),
+        "--model and --corpus are required"
+    );
     a
 }
 
-/// Mirrors `statembed::tokenize::load_tokenizer` (private there).
+/// Loads the Hugging Face tokenizer, its truncation and the unknown token to remove.
 fn load_tokenizer(dir: &Path) -> (PipelineTokenizer, TruncationParams, Option<u32>) {
-    let v2 = dir.join("tokenizer.v2.json");
-    let path = if v2.is_file() { v2 } else { dir.join("tokenizer.json") };
-    let content = std::fs::read_to_string(&path).unwrap();
+    let content = std::fs::read_to_string(dir.join("tokenizer.json")).unwrap();
     let tk = match from_json(&content) {
         Ok(t) => t,
         Err(_) => from_json(&canonicalize_str(&content).unwrap()).unwrap(),
@@ -68,7 +74,12 @@ fn load_tokenizer(dir: &Path) -> (PipelineTokenizer, TruncationParams, Option<u3
     (tk, trunc, unk)
 }
 
-fn tokenize(tk: &PipelineTokenizer, trunc: &TruncationParams, unk: Option<u32>, texts: &[&str]) -> Vec<Vec<u32>> {
+fn tokenize(
+    tk: &PipelineTokenizer,
+    trunc: &TruncationParams,
+    unk: Option<u32>,
+    texts: &[&str],
+) -> Vec<Vec<u32>> {
     let h = tk.encode(
         texts,
         &EncodeOptions {
@@ -81,7 +92,13 @@ fn tokenize(tk: &PipelineTokenizer, trunc: &TruncationParams, unk: Option<u32>, 
     h.wait()
         .unwrap()
         .iter()
-        .map(|e| e.ids().iter().map(|t| t.id()).filter(|i| Some(*i) != unk).collect())
+        .map(|e| {
+            e.ids()
+                .iter()
+                .map(|t| t.id())
+                .filter(|i| Some(*i) != unk)
+                .collect()
+        })
         .collect()
 }
 
@@ -94,26 +111,52 @@ fn main() {
 
     let t = Instant::now();
     let mut model = StaticEmbedding::from_dir(dir, Some(a.normalize), None, None).unwrap();
-    model.init().unwrap();
+    let hf = if a.hf {
+        Some(std::thread::scope(|s| {
+            let tokenizer = s.spawn(|| load_tokenizer(dir));
+            model.load_tensor().unwrap();
+            model.eager_load_tokens().unwrap();
+            tokenizer.join().unwrap()
+        }))
+    } else {
+        model.init().unwrap();
+        None
+    };
     let load_s = t.elapsed().as_secs_f64();
-    let (tk, trunc, unk) = load_tokenizer(dir);
+    let ids_of = |model: &mut StaticEmbedding, texts: &[&str]| match &hf {
+        Some((tk, trunc, unk)) => tokenize(tk, trunc, *unk, texts),
+        None => model.tokenize(texts).unwrap(),
+    };
 
     let mut emb = Vec::new();
     let mut iters = String::new();
     for i in 0..a.warmup + a.iters {
         let t = Instant::now();
         for chunk in texts.chunks(a.batch) {
-            std::hint::black_box(tokenize(&tk, &trunc, unk, chunk));
+            std::hint::black_box(ids_of(&mut model, chunk));
         }
         let tokenize_s = t.elapsed().as_secs_f64();
         let t = Instant::now();
-        emb = model.embed_texts(&texts, Some(a.batch)).unwrap();
+        emb = if a.hf {
+            let mut out = Vec::with_capacity(texts.len());
+            for chunk in texts.chunks(a.batch) {
+                let ids = ids_of(&mut model, chunk);
+                out.extend(model.embed_token_batch(&ids).unwrap());
+            }
+            out
+        } else {
+            model.embed_texts(&texts, Some(a.batch)).unwrap()
+        };
         let total_s = t.elapsed().as_secs_f64();
         if i >= a.warmup {
             if !iters.is_empty() {
                 iters.push(',');
             }
-            write!(iters, "{{\"total_s\":{total_s:.9},\"tokenize_s\":{tokenize_s:.9}}}").unwrap();
+            write!(
+                iters,
+                "{{\"total_s\":{total_s:.9},\"tokenize_s\":{tokenize_s:.9}}}"
+            )
+            .unwrap();
         }
     }
 
@@ -124,7 +167,7 @@ fn main() {
     if let Some(p) = &a.out_ids {
         let mut s = String::new();
         for chunk in texts.chunks(a.batch) {
-            for ids in tokenize(&tk, &trunc, unk, chunk) {
+            for ids in ids_of(&mut model, chunk) {
                 let line: Vec<String> = ids.iter().map(|i| i.to_string()).collect();
                 s.push_str(&line.join(" "));
                 s.push('\n');

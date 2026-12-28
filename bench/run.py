@@ -90,7 +90,7 @@ def check(ref, got, dim, tol):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--impl", action="append", help="implementation name from impls.toml (repeatable; default: all)")
-    ap.add_argument("--reference", default="rust")
+    ap.add_argument("--reference", default="rust-hf")
     ap.add_argument("--model", default=str(HERE.parent / "crates/statembed/testfiles"))
     ap.add_argument("--corpus", default=str(HERE / "corpus/mixed.txt"))
     ap.add_argument("--batch", type=int, default=16)

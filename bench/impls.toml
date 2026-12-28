@@ -2,6 +2,11 @@
 # `build`: optional shell command run before benchmarking. `cmd`: argv prefix; the
 # runner appends the contract arguments (see README.md).
 
+# The baseline: the Hugging Face tokenizer, which statembed used before, and statembed pooling.
+[impls.rust-hf]
+build = "cargo build --release --manifest-path impls/rust/Cargo.toml"
+cmd = ["impls/rust/target/release/statembed-bench", "--tokenizer", "hf"]
+
 [impls.rust]
 build = "cargo build --release --manifest-path impls/rust/Cargo.toml"
 cmd = ["impls/rust/target/release/statembed-bench"]

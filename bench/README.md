@@ -18,7 +18,7 @@ The runner uses only the Python standard library (3.11+).
 - The runner starts each implementation in a separate process and runs them in turns (round 1: A, B; round 2: A, B; ...), so slow drift of the machine hits all of them equally.
 - Wall time comes from the implementation. Peak memory (RSS) is measured by the runner from outside.
 - The score is the median `texts/s` over all timed passes. An implementation whose output does not match the reference scores 0.
-- Before the timed runs, each implementation runs once more and dumps its output. The runner compares it with the reference (`--reference`, default `rust`): token ids must be identical, and embeddings must differ by at most `--tol` (default `1e-5`) per value.
+- Before the timed runs, each implementation runs once more and dumps its output. The runner compares it with the reference (`--reference`, default `rust-hf`): token ids must be identical, and embeddings must differ by at most `--tol` (default `1e-5`) per value.
 
 ## The contract
 
@@ -51,14 +51,14 @@ Add an entry to `impls.toml` with an optional `build` command and a `cmd` argv p
 
 ## Unicode parity
 
-`python3 bench/unicode_parity.py` compares the token ids of the Blood and Rust implementations on every assigned Unicode character and on random sequences of combining marks. Run it after any change to a tokenizer. The benchmark corpus alone does not cover enough characters to catch a wrong character table.
+`python3 bench/unicode_parity.py` compares the token ids of the Blood implementation and the Hugging Face tokenizer on every assigned Unicode character and on random sequences of combining marks. Run it after any change to a tokenizer. The benchmark corpus alone does not cover enough characters to catch a wrong character table.
 
 ## Files
 
 - `corpus/mixed.txt`: 1500 texts made by `make_corpus.py` (fixed seed). It has short, medium and long texts, texts cut at 512 tokens, accents in NFC and NFD, CJK, emoji, control characters, odd whitespace, words over 100 characters, and empty texts.
-- `impls/rust/`: the reference. It calls the `statembed` crate for the timed pass and the `tokenizers` crate for the id dump. It has its own `Cargo.lock`, copied from the workspace. Without it, Cargo picks a newer `tokenizers` that `statembed` does not compile against.
-- `impls.toml`: `rust`, `rust-rayon` (the `rayon` feature of `statembed`) and `blood` (the port in `../blood`).
+- `impls/rust/`: runs the `statembed` crate. With `--tokenizer hf` it tokenizes with the Hugging Face `tokenizers` crate instead. It has its own `Cargo.lock`.
+- `impls.toml`: `rust-hf` (the reference), `rust`, `rust-rayon` (the `rayon` feature of `statembed`) and `blood` (the port in `../blood`).
 
 ## Batch size changes the picture
 
-At `--batch 16`, the Rust tokenizer pays a fixed cost on every call. A much larger `--batch` removes most of it. Compare implementations at both before drawing a conclusion.
+At `--batch 16`, the Hugging Face tokenizer pays a fixed cost on every call. A much larger `--batch` removes most of it. Compare implementations at both before drawing a conclusion.

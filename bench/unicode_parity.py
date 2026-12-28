@@ -39,7 +39,7 @@ def corpus():
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--impl", default="blood")
-    ap.add_argument("--reference", default="rust")
+    ap.add_argument("--reference", default="rust-hf")
     ap.add_argument("--model", default=str(HERE.parent / "crates/statembed/testfiles"))
     args = ap.parse_args()
     impls = tomllib.loads((HERE / "impls.toml").read_text())["impls"]
