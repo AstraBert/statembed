@@ -1,7 +1,13 @@
 namespace statembed
 
+/// One of the two tokenizers of the MinishLab models.
+pub enum Tokenizer {
+    WordPiece(WordPiece),
+    Unigram(Unigram, u64),
+}
+
 /// A WordPiece tokenizer with BERT normalization and pre-tokenization.
-pub struct Tokenizer {
+pub struct WordPiece {
     /// Every token of the vocabulary.
     first: Map<str, u32>
     /// The `##` tokens, without their prefix.
@@ -16,15 +22,32 @@ pub struct Scratch {
     scalars: Vec<u32>
     word: std.bytes.Bytes
     pieces: Vec<u32>
+    normalized: std.bytes.Bytes
+    steps: Vec<Step>
 }
 
 pub fn Scratch.new() -> Scratch {
-    Scratch { scalars: [], word: std.bytes.Bytes.new(), pieces: [] }
+    Scratch { scalars: [], word: std.bytes.Bytes.new(), pieces: [], normalized: std.bytes.Bytes.new(), steps: [] }
 }
 
 /// Reads a `tokenizer.json`. Refuses settings this port does not implement.
 pub fn Tokenizer.parse(json: [u8]) -> Tokenizer fails { BadModel, std.json.Bad } {
     let root = std.json.Cursor.new(json)
+    let max_length: u64 = 512
+    if root.get_field("truncation")? is .Some(t) {
+        if t.kind()? != std.json.Kind.Null { max_length = t.field("max_length")?.as_u64()? }
+    }
+    if root.field("model")?.opt_str("type")? is .Some(kind) && kind == "Unigram" {
+        return Tokenizer.Unigram(Unigram.parse(root)?, max_length)
+    }
+    // older Unigram files have no `type`
+    if root.field("model")?.get_field("unk_id")? is .Some(_) {
+        return Tokenizer.Unigram(Unigram.parse(root)?, max_length)
+    }
+    Tokenizer.WordPiece(WordPiece.parse(root, max_length)?)
+}
+
+priv fn WordPiece.parse(root: std.json.Cursor, max_length: u64) -> WordPiece fails { BadModel, std.json.Bad } {
     let normalizer = root.field("normalizer")?
     if normalizer.field("type")?.as_str()? != "BertNormalizer"
         || !normalizer.field("clean_text")?.as_bool()?
@@ -53,16 +76,19 @@ pub fn Tokenizer.parse(json: [u8]) -> Tokenizer fails { BadModel, std.json.Bad }
     let unk_token = model.field("unk_token")?.as_str()?
     let .Some(unk) = first.lookup_str(unk_token) else { fail BadModel { why: "unk_token is not in the vocabulary" } }
     let max_word_chars = model.field("max_input_chars_per_word")?.as_u64()?
-
-    let max_length: u64 = 512
-    if root.get_field("truncation")? is .Some(t) {
-        if t.kind()? != std.json.Kind.Null { max_length = t.field("max_length")?.as_u64()? }
-    }
-    Tokenizer { first, next, unk, max_word_chars, max_length }
+    WordPiece { first, next, unk, max_word_chars, max_length }
 }
 
 /// Appends the ids of `text` to `ids`: truncated to `max_length`, then without the unknown token.
 pub fn Tokenizer.encode(tk: Tokenizer, text: str, mut s: Scratch, mut ids: Vec<u32>) {
+    match tk {
+        Tokenizer.WordPiece(wordpiece) => wordpiece.encode(text, mut s, mut ids),
+        // the unknown token of a Unigram tokenizer is kept
+        Tokenizer.Unigram(unigram, max_length) => unigram.encode(text, max_length, mut s, mut ids),
+    }
+}
+
+priv fn WordPiece.encode(tk: WordPiece, text: str, mut s: Scratch, mut ids: Vec<u32>) {
     normalize(text, mut s.scalars)
     s.pieces.clear()
     s.word.clear()
@@ -94,7 +120,7 @@ pub fn Tokenizer.encode(tk: Tokenizer, text: str, mut s: Scratch, mut ids: Vec<u
 }
 
 /// Splits one word into the longest matching pieces, or `unk` if some part has none.
-priv fn Tokenizer.word_piece(tk: Tokenizer, word: [u8], chars: u64, mut out: Vec<u32>) {
+priv fn WordPiece.word_piece(tk: WordPiece, word: [u8], chars: u64, mut out: Vec<u32>) {
     if word.len == 0 { return }
     if chars > tk.max_word_chars {
         out.push(tk.unk)
