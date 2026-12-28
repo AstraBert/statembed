@@ -1,17 +1,15 @@
-#!/usr/bin/env python3
-"""Deterministically generate bench/corpus/mixed.txt (one text per line, UTF-8).
-
-Words are drawn from the model's own vocabulary so the texts are realistic, then
-mixed with cases that stress a BERT normalizer + WordPiece tokenizer: accents (NFC
-and NFD), CJK, emoji, control characters, odd whitespace, casing, rare words that
-split into many pieces, words over the 100-character WordPiece limit, and texts that
-are long enough to be truncated at 512 tokens.
-"""
+#!/usr/bin/env -S uv run --script
+#
+# /// script
+# requires-python = ">=3.12"
+# dependencies = []
+# ///
 import json
 import random
 import sys
 import unicodedata
 from pathlib import Path
+from typing import Literal
 
 HERE = Path(__file__).resolve().parent
 TOKENIZER = HERE.parent / "crates/statembed/testfiles/tokenizer.json"
@@ -20,7 +18,7 @@ N_TEXTS = 1500
 SEED = 20260101
 
 rng = random.Random(SEED)
-vocab = json.load(open(TOKENIZER, encoding="utf-8"))["model"]["vocab"]
+vocab = json.loads(TOKENIZER.read_text(encoding="utf-8"))["model"]["vocab"]
 words = sorted(t for t in vocab if t.isalpha() and t.isascii() and len(t) > 1)
 pieces = sorted(t[2:] for t in vocab if t.startswith("##") and t[2:].isalpha())
 puncts = [",", ".", ";", ":", "!", "?", "-", "(", ")", '"', "'", "/"]
@@ -29,7 +27,7 @@ cjk = "我们的世界很美丽今天天气很好机器学习向量搜索日本�
 emoji = ["😀", "🚀", "🦀", "👍🏽", "🇮🇹", "❤️", "✨"]
 
 
-def word():
+def word() -> str:
     r = rng.random()
     if r < 0.80:
         return rng.choice(words)
@@ -37,25 +35,26 @@ def word():
         return rng.choice(words) + "".join(rng.choice(pieces) for _ in range(rng.randint(1, 3)))
     if r < 0.98:  # gibberish
         return "".join(rng.choice("abcdefghijklmnopqrstuvwxyz") for _ in range(rng.randint(3, 14)))
-    return str(rng.randint(0, 10**rng.randint(1, 9)))
+    return str(rng.randint(0, 10 ** rng.randint(1, 9)))
 
 
-def accentify(w):
+def accentify(w: str) -> str:
     out = []
     for ch in w:
         if ch in accented and rng.random() < 0.5:
             ch = rng.choice(accented[ch].split())
         out.append(ch)
     s = "".join(out)
-    return unicodedata.normalize(rng.choice(["NFC", "NFD"]), s)
+    forms: tuple[Literal["NFC", "NFD"], ...] = ("NFC", "NFD")
+    return unicodedata.normalize(rng.choice(forms), s)
 
 
-def case(w):
+def case(w: str) -> str:
     r = rng.random()
     return w.upper() if r < 0.08 else w.capitalize() if r < 0.30 else w
 
 
-def sentence(n):
+def sentence(n: int) -> str:
     toks = []
     for _ in range(n):
         w = case(word())
@@ -65,7 +64,7 @@ def sentence(n):
     return " ".join(toks)
 
 
-def text_of_kind(kind):
+def text_of_kind(kind: str) -> str:
     if kind == "short":
         return sentence(rng.randint(1, 6))
     if kind == "medium":
@@ -77,22 +76,28 @@ def text_of_kind(kind):
     if kind == "accents":
         return " ".join(accentify(w) for w in sentence(rng.randint(3, 30)).split())
     if kind == "weird":
-        return rng.choice([
-            lambda: sentence(5) + " " + "".join(rng.choice(cjk) for _ in range(rng.randint(2, 12))) + " " + sentence(3),
-            lambda: sentence(4) + " " + " ".join(rng.choice(emoji) for _ in range(rng.randint(1, 4))),
-            lambda: "  " + sentence(6).replace(" ", rng.choice(["\t", "   ", " \t "])) + "  ",
-            lambda: sentence(4) + "\x00\x07\u200b\ufeff " + sentence(4),
-            lambda: sentence(3) + " https://example.com/" + word() + "?q=" + word() + "&x=" + str(rng.randint(1, 999)),
-            lambda: "x" * rng.randint(101, 160) + " " + sentence(4),  # > 100 chars: [UNK]
-            lambda: sentence(6).replace(" ", "-"),
-            lambda: sentence(3) + "\r " + sentence(3),
-            lambda: "İstanbul ÇAĞRI Ünïcödé ǅ ß ﬁnal Ⅻ ① " + sentence(3),
-            lambda: "".join(rng.choice(puncts) for _ in range(rng.randint(3, 20))),
-        ])()
+        return rng.choice(
+            [
+                lambda: (
+                    sentence(5) + " " + "".join(rng.choice(cjk) for _ in range(rng.randint(2, 12))) + " " + sentence(3)
+                ),
+                lambda: sentence(4) + " " + " ".join(rng.choice(emoji) for _ in range(rng.randint(1, 4))),
+                lambda: "  " + sentence(6).replace(" ", rng.choice(["\t", "   ", " \t "])) + "  ",
+                lambda: sentence(4) + "\x00\x07\u200b\ufeff " + sentence(4),
+                lambda: (
+                    sentence(3) + " https://example.com/" + word() + "?q=" + word() + "&x=" + str(rng.randint(1, 999))
+                ),
+                lambda: "x" * rng.randint(101, 160) + " " + sentence(4),  # > 100 chars: [UNK]
+                lambda: sentence(6).replace(" ", "-"),
+                lambda: sentence(3) + "\r " + sentence(3),
+                lambda: "İstanbul ÇAĞRI Ünïcödé ǅ ß ﬁnal Ⅻ ① " + sentence(3),
+                lambda: "".join(rng.choice(puncts) for _ in range(rng.randint(3, 20))),
+            ]
+        )()
     raise ValueError(kind)
 
 
-kinds = (["short"] * 30 + ["medium"] * 38 + ["long"] * 14 + ["overlong"] * 3 + ["accents"] * 6 + ["weird"] * 9)
+kinds = ["short"] * 30 + ["medium"] * 38 + ["long"] * 14 + ["overlong"] * 3 + ["accents"] * 6 + ["weird"] * 9
 lines = [text_of_kind(rng.choice(kinds)) for _ in range(N_TEXTS)]
 lines[0:3] = ["", " ", "\t"]  # empty and whitespace-only inputs
 assert not any("\n" in t for t in lines)

@@ -4,14 +4,14 @@ A language-agnostic harness for comparing statembed implementations on the same 
 It treats every implementation as a command line program, so a Rust, Blood or any other program can plug in.
 
 ```bash
-python3 bench/run.py                                  # build and run every implementation in impls.toml
-python3 bench/run.py --impl rust --impl blood         # pick some
-python3 bench/run.py --save before                    # save to bench-runs/before.json
-python3 bench/run.py --compare before                 # print the speed-up against a saved run
-python3 bench/run.py --impl blood --score             # print one number: texts/s, or 0 if the output is wrong
+bench/run.py                                  # build and run every implementation in impls.toml
+bench/run.py --impl rust --impl blood         # pick some
+bench/run.py --save before                    # save to bench-runs/before.json
+bench/run.py --compare before                 # print the speed-up against a saved run
+bench/run.py --impl blood --score             # print one number: texts/s, or 0 if the output is wrong
 ```
 
-The runner uses only the Python standard library (3.11+).
+The scripts run with [`uv`](https://docs.astral.sh/uv/) and use only the standard library.
 
 ## How it measures
 
@@ -51,7 +51,7 @@ Add an entry to `impls.toml` with an optional `build` command and a `cmd` argv p
 
 ## Unicode parity
 
-`python3 bench/unicode_parity.py` compares the token ids of the Blood implementation and the Hugging Face tokenizer on every assigned Unicode character and on random sequences of combining marks. Run it after any change to a tokenizer. The benchmark corpus alone does not cover enough characters to catch a wrong character table.
+`bench/unicode_parity.py` compares the token ids of the Blood implementation and the Hugging Face tokenizer on every assigned Unicode character and on random sequences of combining marks. Run it after any change to a tokenizer. The benchmark corpus alone does not cover enough characters to catch a wrong character table.
 
 ## Files
 
