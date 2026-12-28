@@ -3348,17 +3348,22 @@ checksum = "6ce2be8dc25455e1f91df71bfa12ad37d7af1092ae736f3a6cd0e37bc7810596"
 name = "statembed"
 version = "1.0.0"
 dependencies = [
+ "base64 0.22.1",
+ "bitcannon",
  "criterion 0.8.2",
  "dirs",
- "half",
  "hf-hub 1.0.0",
  "memmap2",
  "model2vec-rs",
  "rayon",
+ "rustc-hash 2.1.3",
  "serde",
  "serde_json",
  "tokenizers 1.0.0-rc.2",
  "tokio",
+ "unicode-normalization",
+ "unicode-segmentation",
+ "unicode_categories",
  "wide",
 ]
 

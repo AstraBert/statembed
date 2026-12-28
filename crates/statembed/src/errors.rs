@@ -59,14 +59,6 @@ impl From<serde_json::Error> for TokenizationError {
     }
 }
 
-impl From<tokenizers::ConvertError> for TokenizationError {
-    fn from(value: tokenizers::ConvertError) -> Self {
-        Self {
-            cause: format!("v1 to v2 conversion error for tokenizer: {}", value),
-        }
-    }
-}
-
 impl std::error::Error for TokenizationError {}
 
 impl Display for TokenizationError {

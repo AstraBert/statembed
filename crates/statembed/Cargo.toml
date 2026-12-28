@@ -16,14 +16,18 @@ include = [
 
 [dependencies]
 memmap2 = { version = "0.9" }
-half = "2.7"
 serde = { version = "1", features = ["derive"] }
-serde_json = { version = "1", features = ["preserve_order"] }
+serde_json = { version = "1", features = ["preserve_order", "raw_value", "float_roundtrip"] }
 hf-hub = { version = "1.0.0", optional = true }
 dirs = { version = "6", optional = true }
 wide = { version = "1.6.1", optional = true }
 rayon = { version = "1", optional = true }
-tokenizers = { version = "1.0.0-rc.2", default-features = false, features = ["regex"] }
+base64 = "0.22"
+bitcannon = "=0.1.0-rc.2"
+rustc-hash = "2"
+unicode-normalization = "0.1.25"
+unicode-segmentation = "1.13"
+unicode_categories = "0.1.1"
 
 [features]
 default = ["simd"]
@@ -32,6 +36,8 @@ simd = ["dep:wide"]
 rayon = ["dep:rayon"]
 
 [dev-dependencies]
+# the reference of the tokenizer parity tests
+tokenizers = { version = "=1.0.0-rc.2", default-features = false, features = ["regex"] }
 model2vec-rs = "0.2"
 criterion = { version = "0.8", features = ["html_reports"] }
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
