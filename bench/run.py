@@ -204,7 +204,10 @@ def parse_args() -> argparse.Namespace:
     ap.add_argument("--save", metavar="TAG", help="write results to bench-runs/TAG.json")
     ap.add_argument("--compare", metavar="TAG", help="compare scores with bench-runs/TAG.json")
     ap.add_argument("--score", action="store_true", help="print only the score of the first --impl (0 if incorrect)")
-    return ap.parse_args()
+    args = ap.parse_args()
+    # The implementations run inside `bench/`, so make the paths absolute.
+    args.model, args.corpus = str(Path(args.model).resolve()), str(Path(args.corpus).resolve())
+    return args
 
 
 def report(results: dict[str, Result], base: dict[str, Result], args: argparse.Namespace, texts: int) -> None:

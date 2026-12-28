@@ -131,6 +131,7 @@ def main() -> int:
     ap.add_argument("--reference", default="rust-hf")
     ap.add_argument("--model", default=str(HERE.parent / "crates/statembed/testfiles"))
     args = ap.parse_args()
+    args.model = str(Path(args.model).resolve())
     impls = tomllib.loads((HERE / "impls.toml").read_text())["impls"]
 
     lines = corpus() + added_token_lines(args.model)
