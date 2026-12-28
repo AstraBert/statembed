@@ -30,7 +30,14 @@ struct Normalizer {
 
 /// Characters that text cleaning removes.
 fn is_removed(c: char) -> bool {
-    c == '\0' || c == '\u{fffd}' || (!matches!(c, '\t' | '\n' | '\r') && c.is_other())
+    if matches!(c, '\t' | '\n' | '\r') {
+        return false;
+    }
+    // the Unicode tables are only searched for characters outside ASCII
+    if c.is_ascii() {
+        return c.is_ascii_control();
+    }
+    c == '\u{fffd}' || c.is_other()
 }
 
 /// The CJK blocks that are surrounded by spaces, so that each character is a word.
@@ -95,7 +102,9 @@ impl Normalizer {
 
         let lowercase = self.lowercase;
         let mut push = |c: char| {
-            if lowercase {
+            if lowercase && c.is_ascii() {
+                out.push(c.to_ascii_lowercase());
+            } else if lowercase {
                 out.extend(c.to_lowercase());
             } else {
                 out.push(c);
@@ -104,7 +113,7 @@ impl Normalizer {
         if strip_accents {
             cleaned
                 .nfd()
-                .filter(|c| !c.is_mark_nonspacing())
+                .filter(|c| c.is_ascii() || !c.is_mark_nonspacing())
                 .for_each(&mut push);
         } else {
             cleaned.for_each(&mut push);
