@@ -1,8 +1,8 @@
 namespace statembed
 
-/// `BertNormalizer` with `clean_text`, `handle_chinese_chars`, `lowercase` and accent
-/// stripping all on. Replaces the contents of `out` with the normalized scalars.
-pub fn normalize(text: str, mut out: Vec<u32>) {
+/// `BertNormalizer` with `clean_text`, `handle_chinese_chars` and `lowercase` on, and
+/// accent stripping as `strip` says. Replaces the contents of `out` with the normalized scalars.
+pub fn normalize(text: str, strip: bool, mut out: Vec<u32>) {
     out.clear()
     let run: u64 = 0 // start of the characters that NFD may still reorder
     for c in text.chars() {
@@ -24,11 +24,13 @@ pub fn normalize(text: str, mut out: Vec<u32>) {
             run = out.len()
         } else if is_chinese(c) {
             out.push(32)
-            decompose(c, mut out, mut run)
+            if strip { decompose(c, mut out, mut run) } else { lowercase(c, mut out) }
             out.push(32)
             run = out.len()
-        } else {
+        } else if strip {
             decompose(c, mut out, mut run)
+        } else {
+            lowercase(c, mut out)
         }
     }
 }
@@ -66,12 +68,7 @@ priv fn emit(c: u32, mut out: Vec<u32>, mut run: u64) {
         return
     }
     if class == 0 {
-        let k = find(LOWER_KEYS, c)
-        if k < LOWER_KEYS.len() {
-            for i in LOWER_AT[k].to_u64()..LOWER_AT[k + 1].to_u64() { out.push(LOWER_VALUES[i]) }
-        } else {
-            out.push(c)
-        }
+        lowercase(c, mut out)
         run = out.len()
         return
     }
@@ -81,6 +78,15 @@ priv fn emit(c: u32, mut out: Vec<u32>, mut run: u64) {
         out[i] = out[i - 1]
         out[i - 1] = c
         i -= 1
+    }
+}
+
+priv fn lowercase(c: u32, mut out: Vec<u32>) {
+    let k = find(LOWER_KEYS, c)
+    if k < LOWER_KEYS.len() {
+        for i in LOWER_AT[k].to_u64()..LOWER_AT[k + 1].to_u64() { out.push(LOWER_VALUES[i]) }
+    } else {
+        out.push(c)
     }
 }
 

@@ -15,6 +15,10 @@ pub struct WordPiece {
     unk: u32
     max_word_chars: u64
     max_length: u64
+    strip_accents: bool
+    /// Words are cut into chunks of at most this many characters, or 0 for no limit.
+    chunk_chars: u64
+    added: Option<AddedTokens>
 }
 
 /// Buffers that `Tokenizer.encode` reuses from one text to the next.
@@ -55,9 +59,10 @@ priv fn WordPiece.parse(root: std.json.Cursor, max_length: u64) -> WordPiece fai
         || !normalizer.field("lowercase")?.as_bool()? {
         fail BadModel { why: "only a lowercasing BertNormalizer is supported" }
     }
-    if root.field("pre_tokenizer")?.field("type")?.as_str()? != "BertPreTokenizer" {
-        fail BadModel { why: "only BertPreTokenizer is supported" }
-    }
+    // `null` follows `lowercase`, which is on
+    let strip = normalizer.field("strip_accents")?
+    let strip_accents = strip.kind()? == std.json.Kind.Null || strip.as_bool()?
+    let chunk_chars = parse_chunk_chars(root.field("pre_tokenizer")?)?
     let model = root.field("model")?
     if model.field("type")?.as_str()? != "WordPiece" || model.field("continuing_subword_prefix")?.as_str()? != "##" {
         fail BadModel { why: "only WordPiece with the ## prefix is supported" }
@@ -76,7 +81,25 @@ priv fn WordPiece.parse(root: std.json.Cursor, max_length: u64) -> WordPiece fai
     let unk_token = model.field("unk_token")?.as_str()?
     let .Some(unk) = first.lookup_str(unk_token) else { fail BadModel { why: "unk_token is not in the vocabulary" } }
     let max_word_chars = model.field("max_input_chars_per_word")?.as_u64()?
-    WordPiece { first, next, unk, max_word_chars, max_length }
+    let added = AddedTokens.parse(root)?
+    WordPiece { first, next, unk, max_word_chars, max_length, strip_accents, chunk_chars, added }
+}
+
+/// Checks that the pre-tokenizer is `BertPreTokenizer`, alone or followed by
+/// `FixedLength`, and returns the length of the latter or 0.
+priv fn parse_chunk_chars(pre: std.json.Cursor) -> u64 fails { BadModel, std.json.Bad } {
+    let kind = pre.field("type")?.as_str()?
+    if kind == "BertPreTokenizer" { return 0 }
+    if kind == "Sequence" {
+        let steps = pre.field("pretokenizers")?
+        if steps.next_elem()? is .Some(bert) && bert.field("type")?.as_str()? == "BertPreTokenizer" {
+            if steps.next_elem()? is .Some(fixed) && fixed.field("type")?.as_str()? == "FixedLength" {
+                let length = fixed.field("length")?.as_u64()?
+                if length > 0 && steps.next_elem()? is .None { return length }
+            }
+        }
+    }
+    fail BadModel { why: "only BertPreTokenizer, with an optional FixedLength, is supported" }
 }
 
 /// Appends the ids of `text` to `ids`: truncated to `max_length`, then without the unknown token.
@@ -89,8 +112,35 @@ pub fn Tokenizer.encode(tk: Tokenizer, text: str, mut s: Scratch, mut ids: Vec<u
 }
 
 priv fn WordPiece.encode(tk: WordPiece, text: str, mut s: Scratch, mut ids: Vec<u32>) {
-    normalize(text, mut s.scalars)
     s.pieces.clear()
+    if tk.added is .Some(added) {
+        let done: u64 = 0 // end of the last added token
+        let at: u64 = 0
+        while at < text.len() && s.pieces.len() < tk.max_length {
+            let (len, id) = added.longest_at(text, at)
+            if len == 0 {
+                at += 1
+                continue
+            }
+            if done < at { tk.segment(text[done..at], mut s) }
+            s.pieces.push(id)
+            at += len
+            done = at
+        }
+        if done < text.len() && s.pieces.len() < tk.max_length { tk.segment(text[done..text.len()], mut s) }
+    } else {
+        tk.segment(text, mut s)
+    }
+    let keep = std.num.min(s.pieces.len(), tk.max_length)
+    for i in 0..keep {
+        if s.pieces[i] != tk.unk { ids.push(s.pieces[i]) }
+    }
+}
+
+/// Appends the pieces of a text without added tokens to `s.pieces`, and stops once
+/// there are `max_length` of them.
+priv fn WordPiece.segment(tk: WordPiece, text: str, mut s: Scratch) {
+    normalize(text, tk.strip_accents, mut s.scalars)
     s.word.clear()
     let chars: u64 = 0 // scalars in `s.word`
     for c in s.scalars {
@@ -105,18 +155,18 @@ priv fn WordPiece.encode(tk: WordPiece, text: str, mut s: Scratch, mut ids: Vec<
                 tk.word_piece(s.word.view_of(), 1, mut s.pieces)
                 s.word.clear()
             }
-            if s.pieces.len() >= tk.max_length { break }
+            if s.pieces.len() >= tk.max_length { return }
         } else {
+            if chars == tk.chunk_chars && chars != 0 {
+                tk.word_piece(s.word.view_of(), chars, mut s.pieces)
+                s.word.clear()
+                chars = 0
+            }
             push_utf8(c, mut s.word)
             chars += 1
         }
     }
     tk.word_piece(s.word.view_of(), chars, mut s.pieces)
-
-    let keep = std.num.min(s.pieces.len(), tk.max_length)
-    for i in 0..keep {
-        if s.pieces[i] != tk.unk { ids.push(s.pieces[i]) }
-    }
 }
 
 /// Splits one word into the longest matching pieces, or `unk` if some part has none.

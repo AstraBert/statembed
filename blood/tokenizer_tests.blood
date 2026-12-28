@@ -2,7 +2,7 @@ namespace statembed
 
 priv fn normalized(text: str) -> Vec<u32> {
     let out: Vec<u32> = []
-    normalize(text, mut out)
+    normalize(text, true, mut out)
     out
 }
 
@@ -46,4 +46,10 @@ test "splits grapheme clusters" {
     assert clusters("\u{a9}\u{200d}\u{a9}") == 1
     assert clusters("\u{a9}\u{903}\u{200d}\u{a9}") == 2
     assert clusters("\u{915}\u{94d}\u{937}") == 1
+}
+
+test "keeps accents when stripping is off" {
+    let out: Vec<u32> = []
+    normalize("\u{c9}t\u{e9}", false, mut out)
+    assert out == scalars("\u{e9}t\u{e9}")
 }

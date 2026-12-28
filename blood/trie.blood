@@ -1,0 +1,73 @@
+namespace statembed
+
+/// A trie over the bytes of the Unigram vocabulary or of the added tokens. The children of a node are stored next to
+/// each other, sorted by byte.
+pub struct Trie {
+    first_child: Vec<u32>
+    children: Vec<u32>
+    byte: Vec<u8>
+    /// Index of the piece that ends at the node, plus one, or 0.
+    piece: Vec<u32>
+    /// The child of the root for each byte, or 0.
+    root: Vec<u32>
+}
+
+/// Builds the trie of the pieces `blob[at[i]..at[i + 1]]`.
+pub fn Trie.build(blob: [u8], at: [u64]) -> Trie {
+    let count = at.len - 1
+    let order: Vec<u32> = Vec.with_capacity(count)
+    for i in 0..count { order.push(i.to_u32()) }
+    std.slice.sort_unstable_by(mut order.items.slice_mut(0, count), |a: u32, b: u32| -> Ordering {
+        let a = a.to_u64()
+        let b = b.to_u64()
+        std.bytes.cmp(blob[at[a]..at[a + 1]], blob[at[b]..at[b + 1]])
+    })
+
+    // breadth first: each node owns the range of sorted pieces that share its prefix
+    let t = Trie { first_child: [0], children: [0], byte: [0], piece: [0], root: Vec.filled(256, 0u32) }
+    let from: Vec<u64> = [0]
+    let to: Vec<u64> = [count]
+    let depth: Vec<u64> = [0]
+    let next: u64 = 0
+    while next < t.byte.len() {
+        let i = from[next]
+        let end = to[next]
+        let d = depth[next]
+        while i < end {
+            let p = order[i].to_u64()
+            if at[p + 1] - at[p] != d { break }
+            t.piece[next] = order[i] + 1
+            i += 1
+        }
+        t.first_child[next] = t.byte.len().to_u32()
+        while i < end {
+            let b = blob[at[order[i].to_u64()] + d]
+            let j = i + 1
+            while j < end && blob[at[order[j].to_u64()] + d] == b { j += 1 }
+            t.children[next] = t.children[next] + 1
+            t.first_child.push(0)
+            t.children.push(0)
+            t.byte.push(b)
+            t.piece.push(0)
+            from.push(i)
+            to.push(j)
+            depth.push(d + 1)
+            i = j
+        }
+        next += 1
+    }
+    for child in 1..=t.children[0].to_u64() { t.root[t.byte[child].to_u64()] = child.to_u32() }
+    t
+}
+
+/// The child of `node` for byte `b`, or 0.
+pub fn Trie.child(t: Trie, node: u64, b: u8) -> u64 {
+    let first = t.first_child[node].to_u64()
+    let lo = first
+    let hi = first + t.children[node].to_u64()
+    while lo < hi {
+        let mid = (lo + hi) / 2
+        if t.byte[mid] < b { lo = mid + 1 } else { hi = mid }
+    }
+    if lo < first + t.children[node].to_u64() && t.byte[lo] == b { lo } else { 0 }
+}
