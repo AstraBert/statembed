@@ -35,10 +35,12 @@ impl Reference {
             add_special_tokens: false,
             encode_special_tokens: true,
             padding: Override::Off,
-            truncation: Override::With(TruncationParams {
-                max_length: 512,
-                ..Default::default()
-            }),
+            truncation: Override::With(self.tokenizer.get_truncation().cloned().unwrap_or(
+                TruncationParams {
+                    max_length: 512,
+                    ..Default::default()
+                },
+            )),
         };
         self.tokenizer
             .encode(texts, &options)
@@ -64,6 +66,7 @@ fn model_dirs() -> Vec<PathBuf> {
         root.join("testfiles"),
         root.join("testfiles/init_benches/32M"),
         root.join("testfiles/init_benches/128M"),
+        root.join("testfiles/init_benches/blink-64M"),
     ];
     let hub = std::env::var_os("HOME").map(|home| Path::new(&home).join(".cache/huggingface/hub"));
     for repo in hub
@@ -86,6 +89,8 @@ fn model_dirs() -> Vec<PathBuf> {
 fn assert_parity(texts: impl Iterator<Item = String>) {
     let texts: Vec<String> = texts.collect();
     for dir in model_dirs() {
+        let mut texts = texts.clone();
+        texts.extend(added_token_texts(&dir));
         let reference = Reference::new(&dir);
         let mut model = StaticEmbedding::from_dir(&dir, None, None, None).unwrap();
         let mut differences = Vec::new();
@@ -110,6 +115,31 @@ fn assert_parity(texts: impl Iterator<Item = String>) {
             differences.join("\n")
         );
     }
+}
+
+/// Texts that join the model's added tokens with each other and with other text, and one
+/// that is longer than any truncation length.
+fn added_token_texts(dir: &Path) -> Vec<String> {
+    let content = std::fs::read_to_string(dir.join("tokenizer.json")).unwrap();
+    let spec: serde_json::Value = serde_json::from_str(&content).unwrap();
+    let added: Vec<&str> = spec["added_tokens"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|t| t["content"].as_str())
+        .collect();
+    let mut texts = vec!["word 中 ".repeat(9000)];
+    for (i, window) in added.windows(3).enumerate() {
+        let [a, b, c] = [window[0], window[1], window[2]];
+        // a token cut short must not match
+        let cut: String = b.chars().take(b.chars().count() - 1).collect();
+        texts.push(format!("{a}{b} {c}x{cut}"));
+        texts.push(format!("Ab{cut}{a}\u{301}{b}的{c}"));
+        if i % 100 == 0 {
+            texts.push(format!("{a} ").repeat(9000));
+        }
+    }
+    texts
 }
 
 /// Deterministic random texts made of fragments that exercise the normalizers.

@@ -9,6 +9,8 @@
 //! Token ids are the same as those of the Hugging Face `tokenizers` crate, which the
 //! parity tests use as their reference.
 
+mod added;
+mod trie;
 mod unigram;
 mod wordpiece;
 
@@ -18,6 +20,7 @@ use serde::Deserialize;
 use serde_json::{Value, value::RawValue};
 
 use crate::errors::TokenizationError;
+use added::{AddedTokens, Segment};
 use unigram::Unigram;
 use wordpiece::WordPiece;
 
@@ -45,8 +48,17 @@ struct TruncationSpec {
 
 #[derive(Deserialize)]
 struct AddedTokenSpec {
+    id: u32,
     content: String,
     special: bool,
+    #[serde(default)]
+    single_word: bool,
+    #[serde(default)]
+    lstrip: bool,
+    #[serde(default)]
+    rstrip: bool,
+    #[serde(default)]
+    normalized: bool,
 }
 
 /// The fields that tell which model a `model` object describes. Older files have no `type`.
@@ -81,6 +93,8 @@ enum Pipeline {
 #[derive(Debug)]
 pub struct Tokenizer {
     pipeline: Pipeline,
+    /// Tokens of a WordPiece tokenizer that are matched before its normalizer.
+    added: Option<AddedTokens>,
     max_length: usize,
     /// ID of the unknown token, which is removed from the tokenized texts.
     unknown_token: Option<u32>,
@@ -115,13 +129,18 @@ impl Tokenizer {
         let spec: Spec = serde_json::from_str(content)?;
 
         // Special tokens in a text are tokenized like any other text, so they need no
-        // handling here. Other added tokens would have to be matched before the model.
-        if let Some(token) = spec.added_tokens.iter().find(|t| !t.special) {
-            return Err(unsupported(format_args!(
-                "added token '{}' is not a special token",
-                token.content
-            )));
+        // handling here. The others are matched in the raw text, as they are written.
+        let mut added = Vec::new();
+        for token in spec.added_tokens.iter().filter(|t| !t.special) {
+            if token.single_word || token.lstrip || token.rstrip || token.normalized {
+                return Err(unsupported(format_args!(
+                    "added token '{}' has matching options",
+                    token.content
+                )));
+            }
+            added.push((token.content.as_str(), token.id));
         }
+        let added = (!added.is_empty()).then(|| AddedTokens::new(&added));
 
         let max_length = match spec.truncation {
             Some(t) if t.direction.as_deref().is_some_and(|d| d != "Right") => {
@@ -141,6 +160,9 @@ impl Tokenizer {
             }
             // A Unigram model has an `unk_id` but no `unk_token`, and its unknown token is
             // kept, as `model2vec-rs` does.
+            "Unigram" if added.is_some() => {
+                return Err(unsupported("added tokens with a `Unigram` model"));
+            }
             "Unigram" => (
                 Pipeline::Unigram(Box::new(Unigram::new(
                     &spec.normalizer,
@@ -154,6 +176,7 @@ impl Tokenizer {
 
         Ok(Self {
             pipeline,
+            added,
             max_length,
             unknown_token,
         })
@@ -162,7 +185,23 @@ impl Tokenizer {
     /// The token ids of `text`: truncated first, then without the unknown token.
     pub fn encode(&self, text: &str) -> Vec<u32> {
         let mut ids = match &self.pipeline {
-            Pipeline::WordPiece(wordpiece) => wordpiece.encode(text, self.max_length),
+            Pipeline::WordPiece(wordpiece) => {
+                let mut ids = Vec::new();
+                match &self.added {
+                    Some(added) => added.split(text, |segment| {
+                        match segment {
+                            Segment::Text(text) => {
+                                wordpiece.encode(text, self.max_length, &mut ids)
+                            }
+                            Segment::Token(id) => ids.push(id),
+                        }
+                        ids.len() < self.max_length
+                    }),
+                    None => wordpiece.encode(text, self.max_length, &mut ids),
+                }
+                ids.truncate(self.max_length);
+                ids
+            }
             Pipeline::Unigram(unigram) => unigram.encode(text, self.max_length),
         };
         if let Some(unk) = self.unknown_token {
@@ -211,8 +250,8 @@ mod tests {
     }
 
     #[test]
-    fn refuses_added_tokens_that_are_not_special() {
-        let json = r#"{"added_tokens":[{"content":"<x>","special":false}],
+    fn refuses_added_tokens_with_matching_options() {
+        let json = r#"{"added_tokens":[{"id":9,"content":"<x>","special":false,"lstrip":true}],
             "model":{"type":"WordPiece","vocab":{}}}"#;
         let err = Tokenizer::from_json(json, None).unwrap_err();
         assert!(err.cause.contains("<x>"), "{}", err.cause);

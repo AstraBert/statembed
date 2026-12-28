@@ -121,6 +121,31 @@ impl Normalizer {
     }
 }
 
+/// Checks that the pre-tokenizer is `BertPreTokenizer`, alone or followed by
+/// `FixedLength`, and returns the length of the latter.
+fn chunk_chars(pre_tokenizer: &Value) -> Result<Option<usize>, TokenizationError> {
+    let needs = || unsupported("WordPiece needs the `BertPreTokenizer` pre-tokenizer");
+    match kind(pre_tokenizer) {
+        Some("BertPreTokenizer") => Ok(None),
+        Some("Sequence") => match pre_tokenizer.get("pretokenizers").and_then(Value::as_array) {
+            Some(steps) => match steps.as_slice() {
+                [bert, fixed]
+                    if kind(bert) == Some("BertPreTokenizer")
+                        && kind(fixed) == Some("FixedLength") =>
+                {
+                    match fixed.get("length").and_then(Value::as_u64) {
+                        Some(length) if length > 0 => Ok(Some(length as usize)),
+                        _ => Err(unsupported("this `FixedLength` pre-tokenizer")),
+                    }
+                }
+                _ => Err(needs()),
+            },
+            None => Err(needs()),
+        },
+        _ => Err(needs()),
+    }
+}
+
 /// Buffers reused between texts.
 #[derive(Default)]
 struct Scratch {
@@ -144,6 +169,8 @@ pub(super) struct WordPiece {
     longest_continuing: usize,
     unk: u32,
     max_word_chars: usize,
+    /// Words are cut into chunks of at most this many characters.
+    chunk_chars: Option<usize>,
 }
 
 impl WordPiece {
@@ -157,11 +184,7 @@ impl WordPiece {
                 "WordPiece needs the `BertNormalizer` normalizer",
             ));
         }
-        if kind(pre_tokenizer) != Some("BertPreTokenizer") {
-            return Err(unsupported(
-                "WordPiece needs the `BertPreTokenizer` pre-tokenizer",
-            ));
-        }
+        let chunk_chars = chunk_chars(pre_tokenizer)?;
         let normalizer = Normalizer::deserialize(normalizer)?;
         let spec: ModelSpec = serde_json::from_str(model)?;
         let unk = *spec
@@ -189,6 +212,7 @@ impl WordPiece {
             continuing,
             unk,
             max_word_chars: spec.max_input_chars_per_word,
+            chunk_chars,
         })
     }
 
@@ -196,8 +220,9 @@ impl WordPiece {
         self.unk
     }
 
-    /// The first `max_length` token ids of `text`.
-    pub(super) fn encode(&self, text: &str, max_length: usize) -> Vec<u32> {
+    /// Appends the token ids of `text`, and stops once `ids` holds `max_length` of them.
+    /// It may hold more, so the caller truncates.
+    pub(super) fn encode(&self, text: &str, max_length: usize, ids: &mut Vec<u32>) {
         SCRATCH.with_borrow_mut(|scratch| {
             let Scratch { normalized, tags } = scratch;
             self.normalizer.normalize(text, normalized);
@@ -206,17 +231,16 @@ impl WordPiece {
             classify(normalized.as_bytes(), tags);
 
             // whitespace separates words, and each punctuation character is a word
-            let mut ids = Vec::new();
             let mut start = None;
             for (at, c) in normalized.char_indices() {
                 let space = in_mask(tags[at], mask::WS);
                 let punct = in_mask(tags[at], mask::PUNCT);
                 if space || punct {
                     if let Some(start) = start.take() {
-                        self.word(&normalized[start..at], &mut ids);
+                        self.words(&normalized[start..at], ids);
                     }
                     if punct {
-                        self.word(&normalized[at..at + c.len_utf8()], &mut ids);
+                        self.word(&normalized[at..at + c.len_utf8()], ids);
                     }
                     if ids.len() >= max_length {
                         break;
@@ -228,11 +252,22 @@ impl WordPiece {
             if ids.len() < max_length
                 && let Some(start) = start
             {
-                self.word(&normalized[start..], &mut ids);
+                self.words(&normalized[start..], ids);
             }
-            ids.truncate(max_length);
-            ids
         })
+    }
+
+    /// Appends the pieces of a word, chunk by chunk if words have a fixed length.
+    fn words(&self, word: &str, ids: &mut Vec<u32>) {
+        let Some(length) = self.chunk_chars.filter(|&n| word.len() > n) else {
+            return self.word(word, ids);
+        };
+        let mut start = 0;
+        for (end, _) in word.char_indices().step_by(length).skip(1) {
+            self.word(&word[start..end], ids);
+            start = end;
+        }
+        self.word(&word[start..], ids);
     }
 
     /// Appends the pieces of `word`, found by greedy longest match. A word that cannot
