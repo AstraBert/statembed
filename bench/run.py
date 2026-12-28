@@ -51,7 +51,9 @@ class Result(TypedDict):
     score: float
     tokenize_texts_per_s: float | None
     rss_mb: float
-    spread: float
+    p50_ms: float
+    p95_ms: float
+    p99_ms: float
 
 
 @dataclass(frozen=True)
@@ -157,10 +159,19 @@ def check(want: Dumps, got: Dumps, dim: int, tol: float) -> tuple[bool, str]:
     return ok, "; ".join(messages) or "no dumps to compare"
 
 
+def percentiles(seconds: list[float]) -> tuple[float, float, float]:
+    """Return p50, p95 and p99 in milliseconds."""
+    if len(seconds) == 1:
+        seconds = seconds * 2
+    cuts = statistics.quantiles(seconds, n=100, method="inclusive")
+    return cuts[49] * 1e3, cuts[94] * 1e3, cuts[98] * 1e3
+
+
 def summarize(runs: list[Run], texts: int, correct: bool, message: str) -> Result:
     total = [it["total_s"] for r in runs for it in r["iters"]]
     tokenize = [it["tokenize_s"] for r in runs for it in r["iters"] if "tokenize_s" in it]
     median = statistics.median(total)
+    p50, p95, p99 = percentiles(total)
     return Result(
         correct=correct,
         check=message,
@@ -171,7 +182,9 @@ def summarize(runs: list[Run], texts: int, correct: bool, message: str) -> Resul
         score=texts / median if correct else 0.0,
         tokenize_texts_per_s=texts / statistics.median(tokenize) if tokenize else None,
         rss_mb=statistics.median(r["rss_mb"] for r in runs),
-        spread=(max(total) - min(total)) / median,
+        p50_ms=p50,
+        p95_ms=p95,
+        p99_ms=p99,
     )
 
 
@@ -183,7 +196,7 @@ def parse_args() -> argparse.Namespace:
     ap.add_argument("--corpus", default=str(HERE / "corpus/mixed.txt"))
     ap.add_argument("--batch", type=int, default=16)
     ap.add_argument("--normalize", action=argparse.BooleanOptionalAction, default=True)
-    ap.add_argument("--rounds", type=int, default=5, help="interleaved subprocess runs per implementation")
+    ap.add_argument("--rounds", type=int, default=1000, help="interleaved subprocess runs per implementation")
     ap.add_argument("--iters", type=int, default=5, help="timed passes over the corpus per run")
     ap.add_argument("--warmup", type=int, default=1)
     ap.add_argument("--tol", type=float, default=1e-5, help="max abs embedding difference")
@@ -199,7 +212,7 @@ def report(results: dict[str, Result], base: dict[str, Result], args: argparse.N
         f"\n{texts} texts, batch {args.batch}, normalize={args.normalize}, {args.rounds} rounds x {args.iters} iters (medians)\n"
     )
     print(
-        f"{'impl':<14}{'texts/s':>10}{'tokenize/s':>12}{'load ms':>9}{'rss MB':>8}{'spread':>8}  {'vs ' + args.compare if base else '':<10} check"
+        f"{'impl':<14}{'texts/s':>10}{'tokenize/s':>12}{'load ms':>9}{'rss MB':>8}{'p50 ms':>9}{'p95 ms':>9}{'p99 ms':>9}  {'vs ' + args.compare if base else '':<10} check"
     )
     for name, r in results.items():
         tokenize = f"{r['tokenize_texts_per_s']:.0f}" if r["tokenize_texts_per_s"] else "-"
@@ -207,7 +220,7 @@ def report(results: dict[str, Result], base: dict[str, Result], args: argparse.N
         if name in base and base[name]["score"] > 0 and r["score"] > 0:
             delta = f"{r['score'] / base[name]['score']:.3f}x"
         print(
-            f"{name:<14}{r['texts_per_s']:>10.0f}{tokenize:>12}{r['load_s'] * 1e3:>9.1f}{r['rss_mb']:>8.0f}{r['spread']:>7.0%}   {delta:<10} "
+            f"{name:<14}{r['texts_per_s']:>10.0f}{tokenize:>12}{r['load_s'] * 1e3:>9.1f}{r['rss_mb']:>8.0f}{r['p50_ms']:>9.1f}{r['p95_ms']:>9.1f}{r['p99_ms']:>9.1f}   {delta:<10} "
             f"{'OK' if r['correct'] else 'FAIL'}: {r['check']}"
         )
 

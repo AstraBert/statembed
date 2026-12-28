@@ -18,6 +18,8 @@ The scripts run with [`uv`](https://docs.astral.sh/uv/) and use only the standar
 - The runner starts each implementation in a separate process and runs them in turns (round 1: A, B; round 2: A, B; ...), so slow drift of the machine hits all of them equally.
 - Wall time comes from the implementation. Peak memory (RSS) is measured by the runner from outside.
 - The score is the median `texts/s` over all timed passes. An implementation whose output does not match the reference scores 0.
+- `p50 ms`, `p95 ms` and `p99 ms` are percentiles of the time for one pass over the whole corpus, not for one batch or one text.
+- The default is 1000 rounds, which takes a long time. Use `--rounds 5` for a quick check.
 - Before the timed runs, each implementation runs once more and dumps its output. The runner compares it with the reference (`--reference`, default `rust-hf`): token ids must be identical, and embeddings must differ by at most `--tol` (default `1e-5`) per value.
 
 ## The contract
