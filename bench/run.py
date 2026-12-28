@@ -98,7 +98,12 @@ def run_once(cmd: list[str]) -> Run:
     if process.returncode != 0:
         raise RuntimeError(f"{cmd[0]} exited with {process.returncode}")
     result: Run = json.loads(out.decode().strip().splitlines()[-1])
-    result["rss_mb"] = usage.ru_maxrss / 1024  # Linux reports KiB
+    if sys.platform == "linux":
+        result["rss_mb"] = usage.ru_maxrss / 1024  # Linux reports KiB
+    elif sys.platform == "darwin":
+        result["rss_mb"] = usage.ru_maxrss / (1024 * 1024)  # Mac reports B
+    else:
+        raise RuntimeError(f"Platform {sys.platform} not supported")
     return result
 
 
