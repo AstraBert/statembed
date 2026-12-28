@@ -9,3 +9,7 @@ cmd = ["impls/rust/target/release/statembed-bench"]
 [impls.rust-rayon]
 build = "cargo build --release --features rayon --manifest-path impls/rust/Cargo.toml --target-dir impls/rust/target-rayon"
 cmd = ["impls/rust/target-rayon/release/statembed-bench"]
+
+[impls.blood]
+build = "cd ../blood && ~/.blood/bin/blood build statembed.bench.main -o target/statembed-bench"
+cmd = ["../blood/target/statembed-bench"]

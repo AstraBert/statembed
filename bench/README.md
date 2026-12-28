@@ -49,8 +49,16 @@ Writing the dumps must not be part of the timed work. The implementation prints 
 
 Add an entry to `impls.toml` with an optional `build` command and a `cmd` argv prefix. Paths are relative to `bench/`.
 
+## Unicode parity
+
+`python3 bench/unicode_parity.py` compares the token ids of the Blood and Rust implementations on every assigned Unicode character and on random sequences of combining marks. Run it after any change to a tokenizer. The benchmark corpus alone does not cover enough characters to catch a wrong character table.
+
 ## Files
 
 - `corpus/mixed.txt`: 1500 texts made by `make_corpus.py` (fixed seed). It has short, medium and long texts, texts cut at 512 tokens, accents in NFC and NFD, CJK, emoji, control characters, odd whitespace, words over 100 characters, and empty texts.
 - `impls/rust/`: the reference. It calls the `statembed` crate for the timed pass and the `tokenizers` crate for the id dump. It has its own `Cargo.lock`, copied from the workspace. Without it, Cargo picks a newer `tokenizers` that `statembed` does not compile against.
-- `impls.toml`: `rust` and `rust-rayon` (the `rayon` feature of `statembed`).
+- `impls.toml`: `rust`, `rust-rayon` (the `rayon` feature of `statembed`) and `blood` (the port in `../blood`).
+
+## Batch size changes the picture
+
+At `--batch 16`, the Rust tokenizer pays a fixed cost on every call. A much larger `--batch` removes most of it. Compare implementations at both before drawing a conclusion.
