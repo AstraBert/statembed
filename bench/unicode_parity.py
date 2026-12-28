@@ -3,7 +3,8 @@
 
 The benchmark corpus only holds a few hundred distinct characters. This check puts every
 assigned Unicode character (and a sample of the unassigned and private-use ones) between
-letters, adds random sequences of combining marks, and compares token ids only.
+letters, adds random sequences of combining marks and of grapheme cluster parts, and compares token
+ids only.
 Build the implementations first (for example with `run.py`).
 """
 import argparse
@@ -33,6 +34,14 @@ def corpus():
         lines.append(" ".join(
             rng.choice(bases) + "".join(rng.choice(marks) for _ in range(rng.randint(1, 4))) + rng.choice(bases)
             for _ in range(5)))
+    # sequences that depend on where grapheme clusters end, which the SentencePiece
+    # character map of the multilingual model looks up as a whole
+    parts = ["a", "e", "1", ".", " ", "\r", "\n", "\t", "\u0301", "\u0327", "\u200d", "\u200c", "\ufe0f", "\u20e3",
+             "\u1100", "\u1161", "\u11a8", "\uac00", "\uac01", "\ud7b0", "\ud7cb", "\u0915", "\u0937", "\u094d", "\u093c",
+             "\u093e", "\u0903", "\u0600", "\u0d4e", "\U0001f1ee", "\U0001f1f9", "\U0001f468", "\U0001f3fd", "\U0001f600",
+             "\u00a9", "\u2122", "\uff76", "\uff9e", "\ufb01", "\u00bd", "\u3000", "\u2581", "\u4e2d", "\u0e33", "\u0bcd"]
+    for _ in range(60000):
+        lines.append("".join(rng.choice(parts) for _ in range(rng.randint(1, 24))).replace("\n", " "))
     return lines
 
 
