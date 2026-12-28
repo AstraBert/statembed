@@ -18,6 +18,12 @@ cmd = ["impls/rust/target/release/statembed-bench"]
 build = "cargo build --release --no-default-features --manifest-path impls/rust/Cargo.toml --target-dir impls/rust/target-serial"
 cmd = ["impls/rust/target-serial/release/statembed-bench"]
 
+# The Blood port, on all cores (`BLOOD_THREADS` sets the number).
 [impls.blood]
 build = "cd ../blood && ~/.blood/bin/blood build statembed.bench.main -o target/statembed-bench"
 cmd = ["../blood/target/statembed-bench"]
+
+# The Blood port on one thread. It runs the binary that `blood` builds.
+[impls.blood-serial]
+build = "cd ../blood && ~/.blood/bin/blood build statembed.bench.main -o target/statembed-bench"
+cmd = ["env", "BLOOD_THREADS=1", "../blood/target/statembed-bench"]

@@ -59,7 +59,7 @@ Add an entry to `impls.toml` with an optional `build` command and a `cmd` argv p
 
 - `corpus/mixed.txt`: 1500 texts made by `make_corpus.py` (fixed seed). It has short, medium and long texts, texts cut at 512 tokens, accents in NFC and NFD, CJK, emoji, control characters, odd whitespace, words over 100 characters, and empty texts.
 - `impls/rust/`: runs the `statembed` crate. With `--tokenizer hf` it tokenizes with the Hugging Face `tokenizers` crate instead. It has its own `Cargo.lock`.
-- `impls.toml`: `rust-hf` (the reference), `rust`, `rust-serial` (`statembed` without `rayon`) and `blood` (the port in `../blood`).
+- `impls.toml`: `rust-hf` (the reference), `rust`, `rust-serial` (`statembed` without `rayon`), `blood` (the port in `../blood`) and `blood-serial` (the same on one thread). `RAYON_NUM_THREADS` and `BLOOD_THREADS` set the number of threads.
 
 ## Batch size changes the picture
 

@@ -32,35 +32,40 @@ priv fn parse_options(args: Vec<str>) -> Options fails { std.Malformed, std.Over
     o
 }
 
-/// Token ids of one batch: `ids[ends[i - 1]..ends[i]]` belongs to text `i`.
-priv struct Batch {
-    ids: Vec<u32>
-    ends: Vec<u64>
+/// Texts per task. Small chunks spread long texts over the threads.
+priv fn chunk_len(texts: u64) -> u64 needs { std.tasks.Tasks } {
+    std.num.max(texts / (std.tasks.Tasks.width() * 8), 1)
 }
 
-priv fn tokenize(tk: statembed.Tokenizer, texts: [str], mut s: statembed.Scratch, mut batch: Batch) {
-    batch.ids.clear()
-    batch.ends.clear()
-    for i in 0..texts.len {
-        tk.encode(texts[i], mut s, mut batch.ids)
-        batch.ends.push(batch.ids.len())
-    }
+/// Writes the token ids of `texts[i]` to `ids[i]`, on all threads.
+priv fn tokenize(tk: statembed.Tokenizer, texts: [str], mut ids: [Vec<u32>]) needs { std.tasks.Tasks }
+    requires ids.len == texts.len {
+    let chunk = chunk_len(texts.len)
+    std.tasks.par_for_chunks_mut(mut ids, chunk, |k: u64, mut part: [Vec<u32>]| {
+        let s = statembed.Scratch.new()
+        for i in 0..part.len {
+            part[i].clear()
+            tk.encode(texts[k * chunk + i], mut s, mut part[i])
+        }
+    })
 }
 
 /// One full pass: text to embeddings, written to `out` (`texts x dim`).
 priv fn embed(table: statembed.Table, tk: statembed.Tokenizer, texts: [str], o: Options,
-    mut s: statembed.Scratch, mut batch: Batch, mut out: Vec<f32>) {
+    mut ids: Vec<Vec<u32>>, mut out: Vec<f32>) needs { std.tasks.Tasks } {
     let dim = table.dim
     let done: u64 = 0
     while done < texts.len {
         let end = std.num.min(done + o.batch, texts.len)
-        tokenize(tk, texts[done..end], mut s, mut batch)
-        let from: u64 = 0
-        for i in 0..batch.ends.len() {
-            let at = (done + i) * dim
-            statembed.pool(table, batch.ids.view_of()[from..batch.ends[i]], o.normalize, mut out.items.slice_mut(at, at + dim))
-            from = batch.ends[i]
-        }
+        let n = end - done
+        tokenize(tk, texts[done..end], mut ids.items.slice_mut(0, n))
+        let chunk = chunk_len(n)
+        let batch = ids.view_of()[0u64..n]
+        std.tasks.par_for_chunks_mut(mut out.items.slice_mut(done * dim, end * dim), chunk * dim, |k: u64, mut part: [f32]| {
+            for i in 0..part.len / dim {
+                statembed.pool(table, batch[k * chunk + i].view_of(), o.normalize, mut part[i * dim..(i + 1) * dim])
+            }
+        })
         done = end
     }
 }
@@ -78,27 +83,29 @@ pub fn main() needs { std.sys.Fs, std.sys.Env, std.sys.Stdio }
     let texts = corpus.split("\n")
     let _ = (try texts.pop()).ok() // the final newline ends the last text
 
-    let s = statembed.Scratch.new()
-    let batch = Batch { ids: [], ends: [] }
+    let ids: Vec<Vec<u32>> = []
+    for i in 0..std.num.min(o.batch, texts.len()) { ids.push([]) }
     let out: Vec<f32> = Vec.filled(texts.len() * table.dim, 0.0f32)
     let iters = ""
-    for i in 0..o.warmup + o.iters {
-        let t1 = std.perf.now_ns()
-        let done: u64 = 0
-        while done < texts.len() {
-            let end = std.num.min(done + o.batch, texts.len())
-            tokenize(tk, texts.view_of()[done..end], mut s, mut batch)
-            let _ = batch.ids.len().black_box()
-            done = end
-        }
-        let t2 = std.perf.now_ns()
-        embed(table, tk, texts.view_of(), o, mut s, mut batch, mut out)
-        let t3 = std.perf.now_ns()
-        if i >= o.warmup {
-            if !iters.is_empty() { iters.push(",") }
-            let tokenize_s = (t2 - t1).to_f64() / 1.0e9
-            let total_s = (t3 - t2).to_f64() / 1.0e9
-            iters.push("{\"total_s\":$total_s,\"tokenize_s\":$tokenize_s}")
+    provide { std.tasks.PoolTasks } {
+        for i in 0..o.warmup + o.iters {
+            let t1 = std.perf.now_ns()
+            let done: u64 = 0
+            while done < texts.len() {
+                let end = std.num.min(done + o.batch, texts.len())
+                tokenize(tk, texts.view_of()[done..end], mut ids.items.slice_mut(0, end - done))
+                let _ = ids.len().black_box()
+                done = end
+            }
+            let t2 = std.perf.now_ns()
+            embed(table, tk, texts.view_of(), o, mut ids, mut out)
+            let t3 = std.perf.now_ns()
+            if i >= o.warmup {
+                if !iters.is_empty() { iters.push(",") }
+                let tokenize_s = (t2 - t1).to_f64() / 1.0e9
+                let total_s = (t3 - t2).to_f64() / 1.0e9
+                iters.push("{\"total_s\":$total_s,\"tokenize_s\":$tokenize_s}")
+            }
         }
     }
 
@@ -109,12 +116,14 @@ pub fn main() needs { std.sys.Fs, std.sys.Env, std.sys.Stdio }
     }
     if !o.out_ids.is_empty() {
         let dump = std.bytes.Bytes.new()
+        let s = statembed.Scratch.new()
+        let line: Vec<u32> = []
         for i in 0..texts.len() {
-            batch.ids.clear()
-            tk.encode(texts[i], mut s, mut batch.ids)
-            for k in 0..batch.ids.len() {
+            line.clear()
+            tk.encode(texts[i], mut s, mut line)
+            for k in 0..line.len() {
                 if k > 0 { dump.push_byte(' ') }
-                dump.push_u64(batch.ids[k].to_u64())
+                dump.push_u64(line[k].to_u64())
             }
             dump.push_byte('\n')
         }
