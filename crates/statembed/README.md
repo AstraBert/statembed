@@ -11,6 +11,7 @@ The weights must be `f32`, in the [Safetensors](https://github.com/huggingface/s
 | Tokenizer | Models |
 |-----------|--------|
 | `BertNormalizer`, `BertPreTokenizer`, `WordPiece` | `potion-base-8M`, `potion-base-32M`, `potion-retrieval-32M`, `blink-8M` |
+| The same with added tokens and `FixedLength` | `blink-multilingual-64M` |
 | SentencePiece character map, `Metaspace`, `Unigram` | `potion-multilingual-128M` |
 
 A model with another weight type or tokenizer is refused when it is loaded.
