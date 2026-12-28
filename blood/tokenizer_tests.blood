@@ -1,0 +1,28 @@
+namespace statembed
+
+priv fn normalized(text: str) -> Vec<u32> {
+    let out: Vec<u32> = []
+    normalize(text, mut out)
+    out
+}
+
+priv fn scalars(text: str) -> Vec<u32> {
+    let out: Vec<u32> = []
+    for c in text.chars() {
+        let c: u32 = c
+        out.push(c)
+    }
+    out
+}
+
+test "lowercases, strips accents and folds whitespace" {
+    assert normalized("H\u{e9}llo,\tW\u{d6}RLD\u{0}") == scalars("hello, world")
+}
+
+test "spaces out chinese characters" {
+    assert normalized("a\u{4e16}b") == scalars("a \u{4e16} b")
+}
+
+test "decomposes hangul" {
+    assert normalized("\u{d55c}") == scalars("\u{1112}\u{1161}\u{11ab}")
+}

@@ -1,0 +1,112 @@
+namespace statembed
+
+/// `BertNormalizer` with `clean_text`, `handle_chinese_chars`, `lowercase` and accent
+/// stripping all on. Replaces the contents of `out` with the normalized scalars.
+pub fn normalize(text: str, mut out: Vec<u32>) {
+    out.clear()
+    let run: u64 = 0 // start of the characters that NFD may still reorder
+    for c in text.chars() {
+        let c: u32 = c
+        if c < 128 {
+            if c == 9 || c == 10 || c == 13 || c == 32 {
+                out.push(32)
+            } else if c >= 32 && c != 127 {
+                out.push(if c >= 'A' && c <= 'Z' { c + 32 } else { c })
+            } else {
+                continue
+            }
+            run = out.len()
+            continue
+        }
+        if c == 0xFFFD || in_ranges(REMOVED, c) { continue }
+        if in_ranges(CLEAN_SPACE, c) {
+            out.push(32)
+            run = out.len()
+        } else if is_chinese(c) {
+            out.push(32)
+            decompose(c, mut out, mut run)
+            out.push(32)
+            run = out.len()
+        } else {
+            decompose(c, mut out, mut run)
+        }
+    }
+}
+
+priv fn is_chinese(c: u32) -> bool {
+    (c >= 0x4E00 && c <= 0x9FFF) || (c >= 0x3400 && c <= 0x4DBF) || (c >= 0x20000 && c <= 0x2A6DF)
+        || (c >= 0x2A700 && c <= 0x2B73F) || (c >= 0x2B740 && c <= 0x2B81F) || (c >= 0x2B920 && c <= 0x2CEAF)
+        || (c >= 0xF900 && c <= 0xFAFF) || (c >= 0x2F800 && c <= 0x2FA1F)
+}
+
+/// Pushes the canonical decomposition of `c`.
+priv fn decompose(c: u32, mut out: Vec<u32>, mut run: u64) {
+    if c >= 0xAC00 && c <= 0xD7A3 {
+        // Hangul syllables decompose by arithmetic
+        let s = c - 0xAC00
+        emit(0x1100 + s / 588, mut out, mut run)
+        emit(0x1161 + (s % 588) / 28, mut out, mut run)
+        if s % 28 != 0 { emit(0x11A7 + s % 28, mut out, mut run) }
+        return
+    }
+    let k = find(NFD_KEYS, c)
+    if k < NFD_KEYS.len() {
+        for i in NFD_AT[k].to_u64()..NFD_AT[k + 1].to_u64() { emit(NFD_VALUES[i], mut out, mut run) }
+    } else {
+        emit(c, mut out, mut run)
+    }
+}
+
+/// Takes one decomposed scalar: drops nonspacing marks, lowercases, and keeps the
+/// canonical order of combining characters.
+priv fn emit(c: u32, mut out: Vec<u32>, mut run: u64) {
+    let class = combining_class(c)
+    if in_ranges(MARK, c) {
+        if class == 0 { run = out.len() }
+        return
+    }
+    if class == 0 {
+        let k = find(LOWER_KEYS, c)
+        if k < LOWER_KEYS.len() {
+            for i in LOWER_AT[k].to_u64()..LOWER_AT[k + 1].to_u64() { out.push(LOWER_VALUES[i]) }
+        } else {
+            out.push(c)
+        }
+        run = out.len()
+        return
+    }
+    out.push(c)
+    let i = out.len() - 1
+    while i > run && combining_class(out[i - 1]) > class {
+        out[i] = out[i - 1]
+        out[i - 1] = c
+        i -= 1
+    }
+}
+
+priv fn combining_class(c: u32) -> u32 {
+    let k = find(CCC_KEYS, c)
+    if k < CCC_KEYS.len() { CCC_VALUES[k] } else { 0 }
+}
+
+/// Index of `c` in the sorted `keys`, or `keys.len` if it is not there.
+priv fn find(keys: [u32], c: u32) -> u64 {
+    let lo: u64 = 0
+    let hi: u64 = keys.len
+    while lo < hi {
+        let mid = (lo + hi) / 2
+        if keys[mid] < c { lo = mid + 1 } else { hi = mid }
+    }
+    if lo < keys.len && keys[lo] == c { lo } else { keys.len }
+}
+
+/// Whether `c` is in one of the `[start, end]` pairs of `ranges`.
+pub fn in_ranges(ranges: [u32], c: u32) -> bool {
+    let lo: u64 = 0
+    let hi: u64 = ranges.len / 2
+    while lo < hi {
+        let mid = (lo + hi) / 2
+        if ranges[2 * mid + 1] < c { lo = mid + 1 } else { hi = mid }
+    }
+    lo < ranges.len / 2 && ranges[2 * lo] <= c
+}
