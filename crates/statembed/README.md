@@ -2,7 +2,18 @@
 
 Fast, lightweight static text embeddings for Rust.
 
-`statembed` loads pre-trained static embedding models stored in the [Safetensors](https://github.com/huggingface/safetensors) format and tokenizes input text using Hugging Face [`tokenizers`](https://github.com/huggingface/tokenizers). Embeddings are produced via mean-pooling over token-level vectors and can optionally be L2-normalized.
+`statembed` loads the static embedding models of [MinishLab](https://huggingface.co/minishlab) and embeds texts with them. Embeddings are produced via mean-pooling over token-level vectors and can optionally be L2-normalized.
+
+## Supported models
+
+The weights must be `f32`, in the [Safetensors](https://github.com/huggingface/safetensors) format. `statembed` has its own implementation of two tokenizers, which gives the same token ids as Hugging Face [`tokenizers`](https://github.com/huggingface/tokenizers):
+
+| Tokenizer | Models |
+|-----------|--------|
+| `BertNormalizer`, `BertPreTokenizer`, `WordPiece` | `potion-base-8M`, `potion-base-32M`, `potion-retrieval-32M`, `blink-8M` |
+| SentencePiece character map, `Metaspace`, `Unigram` | `potion-multilingual-128M` |
+
+A model with another weight type or tokenizer is refused when it is loaded.
 
 ## Features
 
@@ -10,7 +21,7 @@ Fast, lightweight static text embeddings for Rust.
 |---------|---------|--------------|
 | `simd` | ✅ | Uses SIMD instructions (via `wide`) to accumulate and divide token vectors. |
 | `hf-hub` | ❌ | Enables downloading models directly from the Hugging Face Hub. |
-| `rayon` | ❌ | Pools the sequences of each batch in parallel. Without it, they are pooled one after the other. |
+| `rayon` | ❌ | Tokenizes and pools the sequences of each batch in parallel. Without it, they are processed one after the other. |
 
 
 
@@ -37,7 +48,7 @@ The arguments after the path are `normalize`, `fallback_truncation_length` (used
 The directory must contain:
 
 - `model.safetensors` — the embedding tensor
-- `tokenizer.json` — the tokenizer (or `tokenizer.v2.json`, see [How It Works](#how-it-works))
+- `tokenizer.json` — the tokenizer
 
 ### Embed a batch of texts
 
@@ -76,6 +87,12 @@ let embedding = model.embed_tokens(tokens)?;
 
 The IDs are used as given. The unknown token is only removed from texts that `statembed` tokenizes itself.
 
+To get the IDs that `embed_texts` would pool, call `tokenize`:
+
+```rust
+let ids = model.tokenize(&["hello world"])?;
+```
+
 ### Load the model in advance
 
 The model and the tokenizer are loaded on the first embedding call. To load them earlier, call `init()`. It loads the tensor and the tokenizer at the same time, on two threads:
@@ -92,10 +109,9 @@ model.init()?;
 2. **Mean pooling** — Each token ID maps to a row in the embedding matrix. The rows for all tokens in the input are averaged to produce a single fixed-length vector.
 3. **Optional normalization** — When `normalize` is `true`, the resulting vector is L2-normalized (divided by its Euclidean norm).
 4. **Decoded table** — The embedding matrix is decoded to a flat `f32` table. If the table (vocabulary × dimensions × 4 bytes) is smaller than the eager loading threshold (256 MB by default), the whole matrix is decoded once at load time. Otherwise, rows are decoded the first time their token is seen.
-5. **Batching** — Texts are tokenized and pooled in batches, without padding. With the `rayon` feature, the sequences of a batch are pooled in parallel.
+5. **Batching** — Texts are tokenized and pooled in batches, without padding. With the `rayon` feature, the sequences of a batch are tokenized and pooled in parallel.
 6. **Memory mapping** — `model.safetensors` is memory-mapped, so its bytes are not copied: the operating system reads them from disk when they are first used. The file must not be modified while the model is loaded.
-7. **Unknown tokens** — The unknown token of the tokenizer (`unk_token`) is removed from each text before pooling, as in `model2vec-rs`.
-8. **Converted tokenizers** — A `tokenizer.json` in the older v1 format is converted when it is loaded. The result is saved next to it as `tokenizer.v2.json`, so that later loads can skip the conversion. That file is used for as long as it is not older than `tokenizer.json`, and the original is never changed. If the directory cannot be written, the model still loads. If you do not want the extra file, make the directory read-only.
+7. **Unknown tokens** — The unknown token of a WordPiece tokenizer (`unk_token`) is removed from each text before pooling, as in `model2vec-rs`. A Unigram tokenizer has none, so it is kept, also as in `model2vec-rs`.
 
 
 
@@ -108,7 +124,7 @@ Benchmarks use Criterion and live in `benches/`:
 | `embed_benchmark` | `statembed` on single texts and on batches of 16, 64 and 256 texts. |
 | `m2vec_benchmark` | `model2vec-rs` on the same inputs. |
 | `init_benchmark` | Eager and lazy loading: `init()`, `init()` plus the first batch, and a warm batch. |
-| `components_benchmark` | Each loading step on its own: file read, tensor load, table decode, tokenizer load and its steps. |
+| `components_benchmark` | Each loading step on its own: file read, tensor load, table decode, tokenizer load. |
 
 ```bash
 cargo bench -p statembed --bench embed_benchmark
