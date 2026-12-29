@@ -43,8 +43,15 @@ th{color:var(--dim);font-weight:400}
 .l{text-align:left}
 summary{cursor:pointer;color:var(--hot);padding:6px 0}
 code{color:var(--hot)}
-footer{margin-top:88px;border-top:1px solid var(--line);padding-top:20px;color:var(--dim)}
-@media (max-width:760px){section{grid-template-columns:minmax(0,1fr)}main{padding:40px 16px}}
+figure{margin:0 0 16px}
+.legend{display:flex;gap:18px;margin-bottom:8px;font-size:13px}
+.key{display:inline-block;width:10px;height:10px;margin-right:6px;border-radius:2px}
+.group{font-size:13px;margin:12px 0 2px}
+.row{display:grid;grid-template-columns:60px 1fr;gap:10px;align-items:center;font-size:13px;color:var(--dim);margin-bottom:2px}
+.track{display:flex;align-items:center;gap:8px}
+.track i{height:12px;border-radius:0 4px 4px 0}
+.track b{font-weight:400;color:var(--ink)}
+.rust-hf{background:#6b6864}.rust{background:#3987e5}.blood{background:#dc1f3a}
 </style>
 </head>
 <body>
@@ -126,6 +133,101 @@ footer{margin-top:88px;border-top:1px solid var(--line);padding-top:20px;color:v
 <tr><td class=l>rust-serial</td><td class=l>as rust, without rayon (one thread)</td></tr>
 <tr><td class=l>blood-serial</td><td class=l>as blood, with <code>BLOOD_THREADS=1</code></td></tr>
 </table></div>
+<figure class="box"><figcaption><h3>All cores, batch 16</h3><p class=dim>texts/s, higher is better. Geometric mean of fiqa, scidocs, trec-covid.</p><div class=legend><span><i class="key rust-hf"></i>rust-hf</span><span><i class="key rust"></i>rust</span><span><i class="key blood"></i>blood</span></div></figcaption>
+<div class=group>potion-base-8M</div>
+<div class=row title="potion-base-8M, rust-hf: 62,048"><span>rust-hf</span><div class=track><i class="rust-hf" style="width:33.9%"></i><b>62,048</b></div></div>
+<div class=row title="potion-base-8M, rust: 141,860"><span>rust</span><div class=track><i class="rust" style="width:77.5%"></i><b>141,860</b></div></div>
+<div class=row title="potion-base-8M, blood: 146,493"><span>blood</span><div class=track><i class="blood" style="width:80.0%"></i><b>146,493</b></div></div>
+<div class=group>potion-retrieval-32M</div>
+<div class=row title="potion-retrieval-32M, rust-hf: 46,905"><span>rust-hf</span><div class=track><i class="rust-hf" style="width:25.6%"></i><b>46,905</b></div></div>
+<div class=row title="potion-retrieval-32M, rust: 114,108"><span>rust</span><div class=track><i class="rust" style="width:62.3%"></i><b>114,108</b></div></div>
+<div class=row title="potion-retrieval-32M, blood: 109,412"><span>blood</span><div class=track><i class="blood" style="width:59.8%"></i><b>109,412</b></div></div>
+<div class=group>potion-multilingual-128M</div>
+<div class=row title="potion-multilingual-128M, rust-hf: 31,338"><span>rust-hf</span><div class=track><i class="rust-hf" style="width:17.1%"></i><b>31,338</b></div></div>
+<div class=row title="potion-multilingual-128M, rust: 65,536"><span>rust</span><div class=track><i class="rust" style="width:35.8%"></i><b>65,536</b></div></div>
+<div class=row title="potion-multilingual-128M, blood: 68,208"><span>blood</span><div class=track><i class="blood" style="width:37.2%"></i><b>68,208</b></div></div>
+<div class=group>blink-8M</div>
+<div class=row title="blink-8M, rust-hf: 61,427"><span>rust-hf</span><div class=track><i class="rust-hf" style="width:33.5%"></i><b>61,427</b></div></div>
+<div class=row title="blink-8M, rust: 139,621"><span>rust</span><div class=track><i class="rust" style="width:76.2%"></i><b>139,621</b></div></div>
+<div class=row title="blink-8M, blood: 141,083"><span>blood</span><div class=track><i class="blood" style="width:77.0%"></i><b>141,083</b></div></div>
+<div class=group>blink-multilingual-64M</div>
+<div class=row title="blink-multilingual-64M, rust-hf: 72,761"><span>rust-hf</span><div class=track><i class="rust-hf" style="width:39.7%"></i><b>72,761</b></div></div>
+<div class=row title="blink-multilingual-64M, rust: 129,173"><span>rust</span><div class=track><i class="rust" style="width:70.5%"></i><b>129,173</b></div></div>
+<div class=row title="blink-multilingual-64M, blood: 126,614"><span>blood</span><div class=track><i class="blood" style="width:69.1%"></i><b>126,614</b></div></div>
+</figure>
+<figure class="box"><figcaption><h3>All cores, batch 1500</h3><p class=dim>texts/s, higher is better. Geometric mean of fiqa, scidocs, trec-covid.</p><div class=legend><span><i class="key rust-hf"></i>rust-hf</span><span><i class="key rust"></i>rust</span><span><i class="key blood"></i>blood</span></div></figcaption>
+<div class=group>potion-base-8M</div>
+<div class=row title="potion-base-8M, rust-hf: 145,289"><span>rust-hf</span><div class=track><i class="rust-hf" style="width:16.3%"></i><b>145,289</b></div></div>
+<div class=row title="potion-base-8M, rust: 704,778"><span>rust</span><div class=track><i class="rust" style="width:79.2%"></i><b>704,778</b></div></div>
+<div class=row title="potion-base-8M, blood: 570,992"><span>blood</span><div class=track><i class="blood" style="width:64.2%"></i><b>570,992</b></div></div>
+<div class=group>potion-retrieval-32M</div>
+<div class=row title="potion-retrieval-32M, rust-hf: 83,541"><span>rust-hf</span><div class=track><i class="rust-hf" style="width:9.4%"></i><b>83,541</b></div></div>
+<div class=row title="potion-retrieval-32M, rust: 439,148"><span>rust</span><div class=track><i class="rust" style="width:49.4%"></i><b>439,148</b></div></div>
+<div class=row title="potion-retrieval-32M, blood: 452,740"><span>blood</span><div class=track><i class="blood" style="width:50.9%"></i><b>452,740</b></div></div>
+<div class=group>potion-multilingual-128M</div>
+<div class=row title="potion-multilingual-128M, rust-hf: 54,931"><span>rust-hf</span><div class=track><i class="rust-hf" style="width:6.2%"></i><b>54,931</b></div></div>
+<div class=row title="potion-multilingual-128M, rust: 236,862"><span>rust</span><div class=track><i class="rust" style="width:26.6%"></i><b>236,862</b></div></div>
+<div class=row title="potion-multilingual-128M, blood: 188,071"><span>blood</span><div class=track><i class="blood" style="width:21.1%"></i><b>188,071</b></div></div>
+<div class=group>blink-8M</div>
+<div class=row title="blink-8M, rust-hf: 142,757"><span>rust-hf</span><div class=track><i class="rust-hf" style="width:16.0%"></i><b>142,757</b></div></div>
+<div class=row title="blink-8M, rust: 711,790"><span>rust</span><div class=track><i class="rust" style="width:80.0%"></i><b>711,790</b></div></div>
+<div class=row title="blink-8M, blood: 574,316"><span>blood</span><div class=track><i class="blood" style="width:64.5%"></i><b>574,316</b></div></div>
+<div class=group>blink-multilingual-64M</div>
+<div class=row title="blink-multilingual-64M, rust-hf: 149,080"><span>rust-hf</span><div class=track><i class="rust-hf" style="width:16.8%"></i><b>149,080</b></div></div>
+<div class=row title="blink-multilingual-64M, rust: 633,015"><span>rust</span><div class=track><i class="rust" style="width:71.1%"></i><b>633,015</b></div></div>
+<div class=row title="blink-multilingual-64M, blood: 484,355"><span>blood</span><div class=track><i class="blood" style="width:54.4%"></i><b>484,355</b></div></div>
+</figure>
+<figure class="box"><figcaption><h3>One thread, batch 16</h3><p class=dim>texts/s, higher is better. Geometric mean of fiqa, scidocs, trec-covid.</p><div class=legend><span><i class="key rust"></i>rust</span><span><i class="key blood"></i>blood</span></div></figcaption>
+<div class=group>potion-base-8M</div>
+<div class=row title="potion-base-8M, rust: 103,920"><span>rust</span><div class=track><i class="rust" style="width:79.4%"></i><b>103,920</b></div></div>
+<div class=row title="potion-base-8M, blood: 63,840"><span>blood</span><div class=track><i class="blood" style="width:48.8%"></i><b>63,840</b></div></div>
+<div class=group>potion-retrieval-32M</div>
+<div class=row title="potion-retrieval-32M, rust: 70,919"><span>rust</span><div class=track><i class="rust" style="width:54.2%"></i><b>70,919</b></div></div>
+<div class=row title="potion-retrieval-32M, blood: 49,190"><span>blood</span><div class=track><i class="blood" style="width:37.6%"></i><b>49,190</b></div></div>
+<div class=group>potion-multilingual-128M</div>
+<div class=row title="potion-multilingual-128M, rust: 26,965"><span>rust</span><div class=track><i class="rust" style="width:20.6%"></i><b>26,965</b></div></div>
+<div class=row title="potion-multilingual-128M, blood: 18,562"><span>blood</span><div class=track><i class="blood" style="width:14.2%"></i><b>18,562</b></div></div>
+<div class=group>blink-8M</div>
+<div class=row title="blink-8M, rust: 104,723"><span>rust</span><div class=track><i class="rust" style="width:80.0%"></i><b>104,723</b></div></div>
+<div class=row title="blink-8M, blood: 63,351"><span>blood</span><div class=track><i class="blood" style="width:48.4%"></i><b>63,351</b></div></div>
+<div class=group>blink-multilingual-64M</div>
+<div class=row title="blink-multilingual-64M, rust: 90,930"><span>rust</span><div class=track><i class="rust" style="width:69.5%"></i><b>90,930</b></div></div>
+<div class=row title="blink-multilingual-64M, blood: 52,757"><span>blood</span><div class=track><i class="blood" style="width:40.3%"></i><b>52,757</b></div></div>
+</figure>
+<figure class="box"><figcaption><h3>One thread, batch 1500</h3><p class=dim>texts/s, higher is better. Geometric mean of fiqa, scidocs, trec-covid.</p><div class=legend><span><i class="key rust"></i>rust</span><span><i class="key blood"></i>blood</span></div></figcaption>
+<div class=group>potion-base-8M</div>
+<div class=row title="potion-base-8M, rust: 104,927"><span>rust</span><div class=track><i class="rust" style="width:79.2%"></i><b>104,927</b></div></div>
+<div class=row title="potion-base-8M, blood: 65,894"><span>blood</span><div class=track><i class="blood" style="width:49.7%"></i><b>65,894</b></div></div>
+<div class=group>potion-retrieval-32M</div>
+<div class=row title="potion-retrieval-32M, rust: 71,639"><span>rust</span><div class=track><i class="rust" style="width:54.1%"></i><b>71,639</b></div></div>
+<div class=row title="potion-retrieval-32M, blood: 50,717"><span>blood</span><div class=track><i class="blood" style="width:38.3%"></i><b>50,717</b></div></div>
+<div class=group>potion-multilingual-128M</div>
+<div class=row title="potion-multilingual-128M, rust: 27,324"><span>rust</span><div class=track><i class="rust" style="width:20.6%"></i><b>27,324</b></div></div>
+<div class=row title="potion-multilingual-128M, blood: 19,221"><span>blood</span><div class=track><i class="blood" style="width:14.5%"></i><b>19,221</b></div></div>
+<div class=group>blink-8M</div>
+<div class=row title="blink-8M, rust: 106,025"><span>rust</span><div class=track><i class="rust" style="width:80.0%"></i><b>106,025</b></div></div>
+<div class=row title="blink-8M, blood: 65,462"><span>blood</span><div class=track><i class="blood" style="width:49.4%"></i><b>65,462</b></div></div>
+<div class=group>blink-multilingual-64M</div>
+<div class=row title="blink-multilingual-64M, rust: 92,786"><span>rust</span><div class=track><i class="rust" style="width:70.0%"></i><b>92,786</b></div></div>
+<div class=row title="blink-multilingual-64M, blood: 54,584"><span>blood</span><div class=track><i class="blood" style="width:41.2%"></i><b>54,584</b></div></div>
+</figure>
+<figure class="box"><figcaption><h3>Peak memory</h3><p class=dim>MB, lower is better. Highest value over all sets and batch sizes.</p><div class=legend><span><i class="key rust"></i>rust</span><span><i class="key blood"></i>blood</span></div></figcaption>
+<div class=group>potion-base-8M</div>
+<div class=row title="potion-base-8M, rust: 68"><span>rust</span><div class=track><i class="rust" style="width:3.9%"></i><b>68</b></div></div>
+<div class=row title="potion-base-8M, blood: 72"><span>blood</span><div class=track><i class="blood" style="width:4.1%"></i><b>72</b></div></div>
+<div class=group>potion-retrieval-32M</div>
+<div class=row title="potion-retrieval-32M, rust: 262"><span>rust</span><div class=track><i class="rust" style="width:15.0%"></i><b>262</b></div></div>
+<div class=row title="potion-retrieval-32M, blood: 263"><span>blood</span><div class=track><i class="blood" style="width:15.1%"></i><b>263</b></div></div>
+<div class=group>potion-multilingual-128M</div>
+<div class=row title="potion-multilingual-128M, rust: 545"><span>rust</span><div class=track><i class="rust" style="width:31.2%"></i><b>545</b></div></div>
+<div class=row title="potion-multilingual-128M, blood: 1,397"><span>blood</span><div class=track><i class="blood" style="width:80.0%"></i><b>1,397</b></div></div>
+<div class=group>blink-8M</div>
+<div class=row title="blink-8M, rust: 69"><span>rust</span><div class=track><i class="rust" style="width:4.0%"></i><b>69</b></div></div>
+<div class=row title="blink-8M, blood: 72"><span>blood</span><div class=track><i class="blood" style="width:4.1%"></i><b>72</b></div></div>
+<div class=group>blink-multilingual-64M</div>
+<div class=row title="blink-multilingual-64M, rust: 533"><span>rust</span><div class=track><i class="rust" style="width:30.5%"></i><b>533</b></div></div>
+<div class=row title="blink-multilingual-64M, blood: 530"><span>blood</span><div class=track><i class="blood" style="width:30.4%"></i><b>530</b></div></div>
+</figure>
 <h3>Summary: speed ratios</h3>
 <p>Above 1× means the first one is faster. Geometric mean over 15 cases (5 models × fiqa, scidocs, trec-covid), with the lowest and highest case in brackets. <code>mixed</code> is left out.</p>
 <div class="scroll"><table><tr><th class=l>texts/s ratio</th><th>batch 16</th><th>batch 1500</th></tr>
@@ -369,6 +471,19 @@ footer{margin-top:88px;border-top:1px solid var(--line);padding-top:20px;color:v
 <tr><td class=l>Command</td><td class=l><code>bench/miracl.py --model … --batch 1000</code></td></tr>
 </table></div>
 <p><b>potion-base-8M:</b> rust is 2.14× as fast as blood.</p>
+<figure class="box"><figcaption><h3>Throughput</h3><p class=dim>texts/s, higher is better.</p><div class=legend><span><i class="key rust"></i>rust</span><span><i class="key blood"></i>blood</span></div></figcaption>
+<div class=group>potion-base-8M</div>
+<div class=row title="potion-base-8M, rust: 372,244"><span>rust</span><div class=track><i class="rust" style="width:80.0%"></i><b>372,244</b></div></div>
+<div class=row title="potion-base-8M, blood: 174,187"><span>blood</span><div class=track><i class="blood" style="width:37.4%"></i><b>174,187</b></div></div>
+</figure>
+<figure class="box"><figcaption><h3>Time per batch of 1000</h3><p class=dim>milliseconds, lower is better.</p><div class=legend><span><i class="key rust"></i>rust</span><span><i class="key blood"></i>blood</span></div></figcaption>
+<div class=group>potion-base-8M, p50</div>
+<div class=row title="potion-base-8M, p50, rust: 2.64"><span>rust</span><div class=track><i class="rust" style="width:21.0%"></i><b>2.64</b></div></div>
+<div class=row title="potion-base-8M, p50, blood: 5.61"><span>blood</span><div class=track><i class="blood" style="width:44.7%"></i><b>5.61</b></div></div>
+<div class=group>potion-base-8M, p99</div>
+<div class=row title="potion-base-8M, p99, rust: 5.00"><span>rust</span><div class=track><i class="rust" style="width:39.9%"></i><b>5.00</b></div></div>
+<div class=row title="potion-base-8M, p99, blood: 10.03"><span>blood</span><div class=track><i class="blood" style="width:80.0%"></i><b>10.03</b></div></div>
+</figure>
 <div class="scroll"><table><tr><th class=l>model</th><th class=l>version</th><th>passages</th><th>batches</th><th>total s</th><th>texts/s</th><th>min ms</th><th>p50 ms</th><th>p95 ms</th><th>p99 ms</th><th>max ms</th><th>max diff</th></tr>
 <tr><td class=l>potion-base-8M</td><td class=l>rust</td><td>32,893,221</td><td>32,894</td><td>88.4</td><td>372,244</td><td>0.92</td><td>2.64</td><td>3.14</td><td>5.00</td><td>16.00</td><td>0</td></tr>
 <tr><td class=l>potion-base-8M</td><td class=l>blood</td><td>32,893,221</td><td>32,894</td><td>188.8</td><td>174,187</td><td>1.49</td><td>5.61</td><td>6.70</td><td>10.03</td><td>14.94</td><td>0</td></tr>
