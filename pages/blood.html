@@ -34,6 +34,7 @@ section>header p{color:var(--dim)}
 .steps{list-style:none;padding:0;margin:0;counter-reset:s}
 .steps li{counter-increment:s;position:relative;padding-left:44px;margin-bottom:28px}
 .steps li::before{content:counter(s);position:absolute;left:0;top:0;width:26px;text-align:center;background:var(--red);color:var(--bg);font-weight:700;border-radius:2px}
+h2.test{margin:40px 0 8px;color:var(--ink)}
 .row{display:grid;grid-template-columns:70px 1fr;gap:12px;align-items:center}
 .track i{display:block;height:14px;background:var(--dim)}
 .track i.on{background:var(--red)}
@@ -100,7 +101,9 @@ footer{margin-top:88px;border-top:1px solid var(--line);padding-top:20px;color:v
 <section>
 <header><h2>Benchmarks</h2><p>Which one is faster? It depends on how you feed it.</p></header>
 <div id="benchmarks">
-  <p class="dim">Longer bar means more texts per second.</p>
+  <p class="dim">We ran two tests. In both, a longer bar means more texts per second.</p>
+  <h2 class="test">Test 1: small sets, every model</h2>
+  <p>A thousand or so texts, run many times. It shows how each version behaves in different conditions.</p>
   <div class="box">
     <h3>A few texts at a time</h3>
     <p><b>A tie.</b> Both are about twice as fast as before.</p>
@@ -123,6 +126,25 @@ footer{margin-top:88px;border-top:1px solid var(--line);padding-top:20px;color:v
   </div>
   <p><b>The catch:</b> with the large multilingual model, Blood needs about three times more memory.</p>
   <p class="dim">"Before" is the Rust code with an off-the-shelf tokenizer. Averages over all our models and three public search datasets, on a MacBook Pro M4 (14 cores, 48 GB). All versions gave the same answers.</p>
+  <!-- miracl -->
+  <h2 class="test">Test 2: a very large set</h2>
+  <p>About 33 million English passages from MIRACL, a public search dataset. Both versions are called from Python, 1000 passages at a time, on all cores.</p>
+  <div class="box">
+    <h3>Small model <span class="dim">potion-8M</span></h3>
+    <p><b>Rust is 2.1 times as fast.</b> Embedding took about 1.5 minutes in Rust and 3.1 in Blood.</p>
+    <div class="row"><span>Rust</span><div class="track"><i style="width:100%"></i></div></div>
+    <div class="row"><span>Blood</span><div class="track"><i class="on" style="width:47%"></i></div></div>
+  </div>
+  <div class="box">
+    <h3>Medium model <span class="dim">potion-32M</span></h3>
+    <p class="dim">Still running.</p>
+  </div>
+  <div class="box">
+    <h3>Large multilingual model <span class="dim">potion-128M</span></h3>
+    <p class="dim">Still running.</p>
+  </div>
+  <p class="dim">The gap is wider than in test 1. Blood is reached from Python by a longer road (a pipe), which may be part of the reason. We have not measured that yet. Download time is not counted. We spot-checked the answers: they were the same.</p>
+  <!-- /miracl -->
 </div>
 </section>
 
