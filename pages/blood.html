@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>statembed in Blood</title>
+<meta name="description" content="How we rewrote the core of statembed in the Blood language, checked it, and made it faster.">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anton&family=Space+Mono:wght@400;700&display=swap">
+<style>
+/* look borrowed from blood-lang.org: near black, one red, mono text, stamped words */
+:root{--bg:#090909;--box:#141312;--ink:#e3e1dd;--dim:#8d8a86;--red:#dc1f3a;--hot:#ff4258;--line:#2b2927}
+*{box-sizing:border-box}
+html{color-scheme:dark}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.75 'Space Mono',ui-monospace,monospace}
+main{max-width:1080px;margin:0 auto;padding:64px 24px}
+h1{font:400 clamp(44px,9vw,76px)/1 Anton,Impact,sans-serif;color:var(--red);text-transform:uppercase;margin:0 0 24px}
+h2{font-size:17px;text-transform:uppercase;letter-spacing:.04em;margin:0 0 8px}
+h3{font-size:15px;margin:0 0 4px;color:var(--hot)}
+p{margin:0 0 12px}
+a{color:var(--hot);text-decoration:none}
+a:hover,a:focus-visible{text-decoration:underline}
+mark{background:var(--red);color:var(--bg);font-weight:700;text-transform:uppercase;padding:1px 6px;border-radius:2px}
+.dim{color:var(--dim)}
+section{display:grid;grid-template-columns:260px minmax(0,1fr);gap:24px 48px;margin-top:88px}
+section>header p{color:var(--dim)}
+.box{background:var(--box);padding:20px 22px;margin-bottom:16px}
+.flow{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.chip{border:1px solid var(--line);padding:6px 12px;white-space:nowrap}
+.chip.on{border-color:var(--red);color:var(--hot)}
+.arrow{color:var(--red)}
+.label{color:var(--dim);font-size:13px;margin:14px 0 6px}
+.label:first-child{margin-top:0}
+.steps{list-style:none;padding:0;margin:0;counter-reset:s}
+.steps li{counter-increment:s;position:relative;padding-left:44px;margin-bottom:28px}
+.steps li::before{content:counter(s);position:absolute;left:0;top:0;width:26px;text-align:center;background:var(--red);color:var(--bg);font-weight:700;border-radius:2px}
+.empty{border:1px dashed var(--red);min-height:320px;display:grid;place-items:center;color:var(--dim)}
+footer{margin-top:88px;border-top:1px solid var(--line);padding-top:20px;color:var(--dim)}
+@media (max-width:760px){section{grid-template-columns:minmax(0,1fr)}main{padding:40px 16px}}
+</style>
+</head>
+<body>
+<main>
+<h1>statembed in Blood</h1>
+<p>We rewrote the core of <mark>statembed</mark> in <a href="https://blood-lang.org">Blood</a>, a new language.</p>
+<p>Then we made it race the <mark>Rust</mark> version.</p>
+<p class="dim">This is an experiment. Blood is still in early pre-alpha.</p>
+
+<section>
+<header><h2>What it does</h2><p>statembed turns text into a list of numbers, called an embedding. Search engines use it to find texts with a similar meaning.</p></header>
+<div>
+  <div class="box">
+    <div class="flow">
+      <span class="chip">text</span><span class="arrow">→</span>
+      <span class="chip">clean</span><span class="arrow">→</span>
+      <span class="chip">cut into pieces</span><span class="arrow">→</span>
+      <span class="chip">look up each piece</span><span class="arrow">→</span>
+      <span class="chip on">average</span>
+    </div>
+  </div>
+  <div class="box">
+    <p class="label">For example, this word</p>
+    <div class="flow"><span class="chip">Uncorkable</span></div>
+    <p class="label">is cut into these pieces</p>
+    <div class="flow"><span class="chip on">Un</span><span class="chip on">cor</span><span class="chip on">k</span><span class="chip on">able</span></div>
+    <p class="label">and each piece has its own row of numbers in the model.</p>
+  </div>
+</div>
+</section>
+
+<section>
+<header><h2>What we did</h2><p>Four steps, in order.</p></header>
+<ol class="steps">
+  <li><h3>Wrote our own tokenizers</h3>
+    <p>A tokenizer cuts text into pieces. We wrote the two kinds that the MinishLab models use: WordPiece and Unigram.</p></li>
+  <li><h3>Ported the core to Blood</h3>
+    <p>Load the model, cut the text, average the rows. It can also use all the cores of the computer, or be called from Python.</p></li>
+  <li><h3>Built a referee</h3>
+    <p>Every version gets the same texts and must give the same answers. A fast but wrong version scores zero.</p>
+    <div class="box flow"><span class="chip">same texts</span><span class="arrow">→</span><span class="chip">Rust</span><span class="chip">Blood</span><span class="arrow">→</span><span class="chip on">same answer?</span><span class="arrow">→</span><span class="chip">time it</span></div></li>
+  <li><h3>Made both faster</h3>
+    <p><b>Easy letters skip the hard work.</b> Only unusual characters take the slow road.</p>
+    <div class="box">
+      <div class="flow"><span class="chip">caf</span><span class="chip on">é</span><span class="chip">au lait</span></div>
+      <p class="label">plain parts are copied, only <span class="arrow">é</span> needs care</p>
+    </div>
+    <p><b>Busy crossroads got a direct map.</b> To find a piece, we follow a tree of letters. Where many branches meet, we now jump straight to the right one.</p>
+    <div class="box">
+      <p class="label">we want the branch for the letter <span class="arrow">d</span></p>
+      <p class="label">before: check one, then another, then another</p>
+      <div class="flow"><span class="chip">m?</span><span class="chip">f?</span><span class="chip">c?</span><span class="chip on">d!</span></div>
+      <p class="label">after: go straight to it</p>
+      <div class="flow"><span class="chip on">d!</span></div>
+    </div></li>
+</ol>
+</section>
+
+<section>
+<header><h2>Benchmarks</h2><p>Which one is faster? Results are coming.</p></header>
+<div class="empty" id="benchmarks">results go here</div>
+</section>
+
+<footer>
+<a href="https://github.com/AstraBert/statembed">code on GitHub ↗</a> · <a href="index.html">statembed vs model2vec ↗</a>
+</footer>
+</main>
+</body>
+</html>
