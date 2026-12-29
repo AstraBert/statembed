@@ -38,7 +38,7 @@ rayon = ["dep:rayon"]
 [dev-dependencies]
 # the reference of the tokenizer parity tests
 tokenizers = { version = "=1.0.0-rc.2", default-features = false, features = ["regex"] }
-model2vec-rs = "0.2"
+model2vec-rs = "0.6"
 criterion = { version = "0.8", features = ["html_reports"] }
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 

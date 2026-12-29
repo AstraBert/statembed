@@ -118,7 +118,7 @@ fn bench_batch(c: &mut Criterion, group_name: &str, normalize: Option<bool>) {
         let texts = make_texts(n);
         group.throughput(Throughput::Elements(n as u64));
         group.bench_with_input(BenchmarkId::from_parameter(n), &texts, |b, texts| {
-            b.iter(|| model.encode_with_args(black_box(texts), Some(512), BATCH_SIZE))
+            b.iter(|| model.encode_with_args(black_box(texts), Some(512), BATCH_SIZE, None))
         });
     }
     group.finish();
