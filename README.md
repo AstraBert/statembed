@@ -64,7 +64,7 @@ cargo bench -p statembed   # compares against model2vec-rs
 
 ## Benchmarks
 
-`statembed` is compared against [`model2vec-rs`](https://github.com/MinishLab/model2vec-rs) (Rust) and [`model2vec`](https://github.com/MinishLab/model2vec) (Python) on `minishlab/potion-base-8M`, on single texts and on batches, with and without normalization. In our runs it is roughly 3 to 7 times faster on single texts and about 3 times faster on batches. See [`pages/index.html`](pages/index.html) for the full comparison.
+`statembed` is compared against [`model2vec-rs`](https://github.com/MinishLab/model2vec-rs) (Rust) and [`model2vec`](https://github.com/MinishLab/model2vec) (Python) on `minishlab/potion-base-8M`, on single texts and on batches, with and without normalization. In our latest runs (MacBook Pro M4) `model2vec` is faster: about twice as fast in Rust, and in Python slightly faster on single short texts and up to 5 times faster on batches. See [`pages/index.html`](pages/index.html) for the full comparison.
 
 ```bash
 # Rust (Criterion)
