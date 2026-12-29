@@ -1,12 +1,15 @@
 //! A byte trie, used for the Unigram vocabulary and for added tokens.
 
+/// Nodes with at least this many children get a lookup table instead of a binary search.
+const DENSE_CHILDREN: u16 = 16;
+
 /// A trie over the bytes of the vocabulary. The children of a node are stored next to
 /// each other, sorted by byte.
 #[derive(Debug)]
 pub(super) struct Trie {
     nodes: Vec<Node>,
-    /// The child of the root for each byte, or 0.
-    root: [u32; 256],
+    /// The child of each node with many children, for each byte, or 0. The root is first.
+    tables: Vec<[u32; 256]>,
 }
 
 #[derive(Debug, Clone, Copy, Default)]
@@ -16,6 +19,8 @@ struct Node {
     byte: u8,
     /// Index of the piece that ends here, plus one.
     piece: u32,
+    /// Index in `tables`, plus one.
+    table: u32,
 }
 
 impl Trie {
@@ -53,11 +58,20 @@ impl Trie {
             next += 1;
         }
 
-        let mut root = [0; 256];
-        for child in 1..=u32::from(nodes[0].children) {
-            root[nodes[child as usize].byte as usize] = child;
+        let mut tables = Vec::new();
+        for at in 0..nodes.len() {
+            let node = nodes[at];
+            if at != 0 && node.children < DENSE_CHILDREN {
+                continue;
+            }
+            let mut table = [0; 256];
+            for child in node.first_child..node.first_child + u32::from(node.children) {
+                table[usize::from(nodes[child as usize].byte)] = child;
+            }
+            tables.push(table);
+            nodes[at].table = tables.len() as u32;
         }
-        Self { nodes, root }
+        Self { nodes, tables }
     }
 
     /// Calls `found` with the length and the index of every piece that starts `text`,
@@ -66,7 +80,7 @@ impl Trie {
         let Some(&first) = text.first() else {
             return;
         };
-        let mut at = self.root[first as usize] as usize;
+        let mut at = self.tables[0][first as usize] as usize;
         let mut len = 1;
         while at != 0 {
             let node = self.nodes[at];
@@ -76,11 +90,15 @@ impl Trie {
             let Some(&byte) = text.get(len) else {
                 return;
             };
-            let first = node.first_child as usize;
-            let children = &self.nodes[first..first + node.children as usize];
-            at = match children.binary_search_by_key(&byte, |c| c.byte) {
-                Ok(i) => first + i,
-                Err(_) => 0,
+            at = if node.table != 0 {
+                self.tables[node.table as usize - 1][usize::from(byte)] as usize
+            } else {
+                let first = node.first_child as usize;
+                let children = &self.nodes[first..first + node.children as usize];
+                match children.binary_search_by_key(&byte, |c| c.byte) {
+                    Ok(i) => first + i,
+                    Err(_) => 0,
+                }
             };
             len += 1;
         }
