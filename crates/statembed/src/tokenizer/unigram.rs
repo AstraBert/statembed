@@ -22,13 +22,15 @@ struct CharsMap {
     trie: Vec<u32>,
     /// The replacements, each one terminated by a NUL byte.
     replacements: String,
+    /// The ASCII bytes that have a replacement of their own.
+    mapped_ascii: [bool; 128],
 }
 
 impl CharsMap {
     fn parse(bytes: &[u8]) -> Option<Self> {
         let size = u32::from_le_bytes(bytes.get(..4)?.try_into().ok()?) as usize;
         let trie = bytes.get(4..4 + size / 4 * 4)?;
-        Some(Self {
+        let mut charsmap = Self {
             trie: trie
                 .as_chunks::<4>()
                 .0
@@ -36,7 +38,15 @@ impl CharsMap {
                 .map(|c| u32::from_le_bytes(*c))
                 .collect(),
             replacements: String::from_utf8(bytes[4 + size / 4 * 4..].to_vec()).ok()?,
-        })
+            mapped_ascii: [false; 128],
+        };
+        for byte in 0..128u8 {
+            let mapped = charsmap
+                .get(char::from(byte).encode_utf8(&mut [0; 4]))
+                .is_some();
+            charsmap.mapped_ascii[usize::from(byte)] = mapped;
+        }
+        Some(charsmap)
     }
 
     /// The replacement of the shortest prefix of `chunk` that has one.
@@ -62,8 +72,39 @@ impl CharsMap {
         None
     }
 
-    /// Replaces each grapheme, or else each of its characters, into `out`.
+    /// Writes `text` to `out` with the replacements made.
     fn apply(&self, text: &str, out: &mut String) {
+        let bytes = text.as_bytes();
+        // Between two ASCII bytes there is always a grapheme boundary, except in "\r\n".
+        let boundary = |at: usize| {
+            at == bytes.len()
+                || (bytes[at].is_ascii() && bytes[at - 1].is_ascii() && bytes[at - 1] != b'\r')
+        };
+        let plain = |at: usize| {
+            bytes[at].is_ascii() && !self.mapped_ascii[usize::from(bytes[at])] && boundary(at + 1)
+        };
+        let mut at = 0;
+        while at < bytes.len() {
+            // ASCII characters that stay as they are get copied in one go
+            let mut end = at;
+            while end < bytes.len() && plain(end) {
+                end += 1;
+            }
+            out.push_str(&text[at..end]);
+            at = end;
+            if at < bytes.len() {
+                end = at + 1;
+                while !boundary(end) {
+                    end += 1;
+                }
+                self.apply_graphemes(&text[at..end], out);
+                at = end;
+            }
+        }
+    }
+
+    /// Replaces each grapheme, or else each of its characters, into `out`.
+    fn apply_graphemes(&self, text: &str, out: &mut String) {
         for grapheme in text.graphemes(true) {
             if grapheme.len() < 6
                 && let Some(replacement) = self.get(grapheme)
