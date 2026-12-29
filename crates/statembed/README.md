@@ -32,7 +32,7 @@ Add `statembed` to your `Cargo.toml`:
 
 ```toml
 [dependencies]
-statembed = "0.1"
+statembed = "2"
 ```
 
 ### Load from a local directory
@@ -65,7 +65,7 @@ Enable the `hf-hub` feature:
 
 ```toml
 [dependencies]
-statembed = { version = "0.1", features = ["hf-hub"] }
+statembed = { version = "2", features = ["hf-hub"] }
 ```
 
 ```rust
