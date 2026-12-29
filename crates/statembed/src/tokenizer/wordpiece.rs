@@ -59,29 +59,45 @@ impl Normalizer {
     /// Writes the normalized form of `text` to `out`.
     fn normalize(&self, text: &str, out: &mut String) {
         out.clear();
-        if text.is_ascii() {
-            for &b in text.as_bytes() {
-                if self.clean_text {
-                    match b {
-                        b'\t' | b'\n' | b'\r' => {
-                            out.push(' ');
-                            continue;
-                        }
-                        // other control characters, including vertical tab and form feed
-                        0..=0x1F | 0x7F => continue,
-                        _ => {}
-                    }
-                }
-                let b = if self.lowercase {
-                    b.to_ascii_lowercase()
-                } else {
-                    b
-                };
-                out.push(b as char);
+        // An ASCII character is never reordered or composed with its neighbors, so each
+        // run of ASCII and each run of other characters can be normalized on its own.
+        let mut rest = text;
+        while !rest.is_empty() {
+            let ascii = rest
+                .bytes()
+                .position(|b| !b.is_ascii())
+                .unwrap_or(rest.len());
+            self.normalize_ascii(&rest[..ascii], out);
+            rest = &rest[ascii..];
+            let other = rest
+                .bytes()
+                .position(|b| b.is_ascii())
+                .unwrap_or(rest.len());
+            if other > 0 {
+                self.normalize_unicode(&rest[..other], out);
+                rest = &rest[other..];
             }
-            return;
         }
+    }
 
+    fn normalize_ascii(&self, text: &str, out: &mut String) {
+        let from = out.len();
+        if self.clean_text && text.bytes().any(|b| b.is_ascii_control()) {
+            // tabs and newlines become spaces; other control characters are removed
+            out.extend(text.chars().filter_map(|c| match c {
+                '\t' | '\n' | '\r' => Some(' '),
+                _ => (!c.is_ascii_control()).then_some(c),
+            }));
+        } else {
+            out.push_str(text);
+        }
+        if self.lowercase {
+            out[from..].make_ascii_lowercase();
+        }
+    }
+
+    /// Normalizes a run that has no ASCII character.
+    fn normalize_unicode(&self, text: &str, out: &mut String) {
         let strip_accents = self.strip_accents.unwrap_or(self.lowercase);
         let cleaned = text
             .chars()
