@@ -10,7 +10,14 @@ pub struct Trie {
     piece: Vec<u32>
     /// The child of the root for each byte, or 0.
     root: Vec<u32>
+    /// For each node, its table in `tables` plus one, or 0 if it has few children.
+    table: Vec<u32>
+    /// The child for each byte of the nodes with many children, 256 per node.
+    tables: Vec<u32>
 }
+
+/// Nodes with at least this many children get a lookup table instead of a binary search.
+priv const DENSE_CHILDREN: u32 = 16
 
 /// Builds the trie of the pieces `blob[at[i]..at[i + 1]]`.
 pub fn Trie.build(blob: [u8], at: [u64]) -> Trie {
@@ -24,7 +31,7 @@ pub fn Trie.build(blob: [u8], at: [u64]) -> Trie {
     })
 
     // breadth first: each node owns the range of sorted pieces that share its prefix
-    let t = Trie { first_child: [0], children: [0], byte: [0], piece: [0], root: Vec.filled(256, 0u32) }
+    let t = Trie { first_child: [0], children: [0], byte: [0], piece: [0], root: Vec.filled(256, 0u32), table: [], tables: [] }
     let from: Vec<u64> = [0]
     let to: Vec<u64> = [count]
     let depth: Vec<u64> = [0]
@@ -57,11 +64,26 @@ pub fn Trie.build(blob: [u8], at: [u64]) -> Trie {
         next += 1
     }
     for child in 1..=t.children[0].to_u64() { t.root[t.byte[child].to_u64()] = child.to_u32() }
+    for node in 0..t.byte.len() {
+        if t.children[node] < DENSE_CHILDREN {
+            t.table.push(0)
+            continue
+        }
+        let base = t.tables.len()
+        for _ in 0..256u64 { t.tables.push(0) }
+        let first = t.first_child[node].to_u64()
+        for child in first..first + t.children[node].to_u64() {
+            t.tables[base + t.byte[child].to_u64()] = child.to_u32()
+        }
+        t.table.push((base / 256 + 1).to_u32())
+    }
     t
 }
 
 /// The child of `node` for byte `b`, or 0.
 pub fn Trie.child(t: Trie, node: u64, b: u8) -> u64 {
+    let table = t.table[node]
+    if table != 0 { return t.tables[(table - 1).to_u64() * 256 + b.to_u64()].to_u64() }
     let first = t.first_child[node].to_u64()
     let lo = first
     let hi = first + t.children[node].to_u64()

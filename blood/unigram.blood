@@ -11,6 +11,8 @@ pub struct CharsMap {
     trie: Vec<u32>
     /// The replacements, each one terminated by a NUL byte.
     replacements: Vec<u8>
+    /// The ASCII bytes that have a replacement of their own.
+    mapped_ascii: Vec<bool>
 }
 
 priv fn CharsMap.parse(bytes: [u8]) -> CharsMap fails { BadModel } {
@@ -21,7 +23,13 @@ priv fn CharsMap.parse(bytes: [u8]) -> CharsMap fails { BadModel } {
     for i in 0..size { trie.push(le_u32(bytes, 4 + i * 4)) }
     let replacements: Vec<u8> = Vec.with_capacity(bytes.len - 4 - size * 4)
     for i in 4 + size * 4..bytes.len { replacements.push(bytes[i]) }
-    CharsMap { trie, replacements }
+    let m = CharsMap { trie, replacements, mapped_ascii: Vec.filled(128, false) }
+    for byte in 0..128u64 {
+        let one: Vec<u8> = [byte.to_u8()]
+        let found = std.bytes.Bytes.new()
+        m.mapped_ascii[byte] = m.replace(one.view_of(), mut found)
+    }
+    m
 }
 
 priv fn le_u32(b: [u8], at: u64) -> u32 {
@@ -83,7 +91,32 @@ priv fn scalar_at(b: [u8], at: u64) -> u32 {
     c
 }
 
+/// Whether a grapheme cluster surely ends before `at`: between two ASCII bytes it
+/// always does, except in "\r\n".
+priv fn boundary(text: [u8], at: u64) -> bool {
+    at == text.len || (text[at] < 0x80 && text[at - 1] < 0x80 && text[at - 1] != '\r')
+}
+
+/// Appends `text` to `out` with the replacements made.
 priv fn CharsMap.apply(m: CharsMap, text: [u8], mut out: std.bytes.Bytes) {
+    let at: u64 = 0
+    while at < text.len {
+        // ASCII characters that stay as they are get copied as they are
+        while at < text.len && text[at] < 0x80 && !m.mapped_ascii[text[at].to_u64()] && boundary(text, at + 1) {
+            out.push_byte(text[at])
+            at += 1
+        }
+        if at < text.len {
+            let end = at + 1
+            while !boundary(text, end) { end += 1 }
+            m.apply_clusters(text[at..end], mut out)
+            at = end
+        }
+    }
+}
+
+/// Replaces each grapheme cluster of `text`.
+priv fn CharsMap.apply_clusters(m: CharsMap, text: [u8], mut out: std.bytes.Bytes) {
     let clusters = Clusters {}
     let start: u64 = 0
     let at: u64 = 0
