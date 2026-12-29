@@ -34,7 +34,9 @@ section>header p{color:var(--dim)}
 .steps{list-style:none;padding:0;margin:0;counter-reset:s}
 .steps li{counter-increment:s;position:relative;padding-left:44px;margin-bottom:28px}
 .steps li::before{content:counter(s);position:absolute;left:0;top:0;width:26px;text-align:center;background:var(--red);color:var(--bg);font-weight:700;border-radius:2px}
-.empty{border:1px dashed var(--red);min-height:320px;display:grid;place-items:center;color:var(--dim)}
+.row{display:grid;grid-template-columns:70px 1fr;gap:12px;align-items:center}
+.track i{display:block;height:14px;background:var(--dim)}
+.track i.on{background:var(--red)}
 footer{margin-top:88px;border-top:1px solid var(--line);padding-top:20px;color:var(--dim)}
 @media (max-width:760px){section{grid-template-columns:minmax(0,1fr)}main{padding:40px 16px}}
 </style>
@@ -96,8 +98,32 @@ footer{margin-top:88px;border-top:1px solid var(--line);padding-top:20px;color:v
 </section>
 
 <section>
-<header><h2>Benchmarks</h2><p>Which one is faster? Results are coming.</p></header>
-<div class="empty" id="benchmarks">results go here</div>
+<header><h2>Benchmarks</h2><p>Which one is faster? It depends on how you feed it.</p></header>
+<div id="benchmarks">
+  <p class="dim">Longer bar means more texts per second.</p>
+  <div class="box">
+    <h3>A few texts at a time</h3>
+    <p><b>A tie.</b> Both are about twice as fast as before.</p>
+    <div class="row"><span>Before</span><div class="track"><i style="width:46%"></i></div></div>
+    <div class="row"><span>Rust</span><div class="track"><i style="width:100%"></i></div></div>
+    <div class="row"><span>Blood</span><div class="track"><i class="on" style="width:100%"></i></div></div>
+  </div>
+  <div class="box">
+    <h3>Many texts at once</h3>
+    <p><b>Rust wins, but not by much.</b> Both are far ahead of the old version.</p>
+    <div class="row"><span>Before</span><div class="track"><i style="width:21%"></i></div></div>
+    <div class="row"><span>Rust</span><div class="track"><i style="width:100%"></i></div></div>
+    <div class="row"><span>Blood</span><div class="track"><i class="on" style="width:84%"></i></div></div>
+  </div>
+  <div class="box">
+    <h3>On a single core</h3>
+    <p><b>Rust wins clearly.</b> Blood does about two thirds of the work in the same time.</p>
+    <div class="row"><span>Rust</span><div class="track"><i style="width:100%"></i></div></div>
+    <div class="row"><span>Blood</span><div class="track"><i class="on" style="width:64%"></i></div></div>
+  </div>
+  <p><b>The catch:</b> with the large multilingual model, Blood needs about three times more memory.</p>
+  <p class="dim">"Before" is the Rust code with an off-the-shelf tokenizer. Averages over all our models and three public search datasets, on a MacBook Pro M4 (14 cores, 48 GB). All versions gave the same answers.</p>
+</div>
 </section>
 
 <footer>
