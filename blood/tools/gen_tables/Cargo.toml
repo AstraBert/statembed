@@ -1,0 +1,15 @@
+[package]
+name = "gen-tables"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies]
+# The same versions `tokenizers` 1.0.0-rc.2 resolves to, so the tables match it exactly.
+unicode-normalization = "=0.1.25"
+unicode_categories = "=0.1.1"
+bitcannon = "=0.1.0-rc.2"
+# the version in the repository's Cargo.lock
+unicode-segmentation = "=1.13.3"

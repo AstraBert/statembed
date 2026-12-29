@@ -1,0 +1,330 @@
+namespace statembed
+
+/// The symbol that marks where a word starts.
+priv const METASPACE: u32 = 0x2581
+/// How much worse than the worst piece of the vocabulary an unknown character scores.
+priv const UNKNOWN_PENALTY: f64 = 10.0
+
+/// SentencePiece's `precompiled_charsmap`: a double array trie that maps a character or
+/// a grapheme to its replacement.
+pub struct CharsMap {
+    trie: Vec<u32>
+    /// The replacements, each one terminated by a NUL byte.
+    replacements: Vec<u8>
+    /// The ASCII bytes that have a replacement of their own.
+    mapped_ascii: Vec<bool>
+}
+
+priv fn CharsMap.parse(bytes: [u8]) -> CharsMap fails { BadModel } {
+    if bytes.len < 4 { fail BadModel { why: "charsmap is too short" } }
+    let size = le_u32(bytes, 0).to_u64() / 4
+    if 4 + size * 4 > bytes.len || size == 0 { fail BadModel { why: "charsmap trie does not fit" } }
+    let trie: Vec<u32> = Vec.with_capacity(size)
+    for i in 0..size { trie.push(le_u32(bytes, 4 + i * 4)) }
+    let replacements: Vec<u8> = Vec.with_capacity(bytes.len - 4 - size * 4)
+    for i in 4 + size * 4..bytes.len { replacements.push(bytes[i]) }
+    let m = CharsMap { trie, replacements, mapped_ascii: Vec.filled(128, false) }
+    for byte in 0..128u64 {
+        let one: Vec<u8> = [byte.to_u8()]
+        let found = std.bytes.Bytes.new()
+        m.mapped_ascii[byte] = m.replace(one.view_of(), mut found)
+    }
+    m
+}
+
+priv fn le_u32(b: [u8], at: u64) -> u32 {
+    b[at].to_u32() | (b[at + 1].to_u32() << 8) | (b[at + 2].to_u32() << 16) | (b[at + 3].to_u32() << 24)
+}
+
+priv fn jump(unit: u32) -> u64 {
+    ((unit >> 10) << ((unit & (1 << 9)) >> 6)).to_u64()
+}
+
+/// Appends the replacement of the shortest prefix of `chunk` that has one, if any.
+priv fn CharsMap.replace(m: CharsMap, chunk: [u8], mut out: std.bytes.Bytes) -> bool {
+    let at = jump(m.trie[0])
+    for i in 0..chunk.len {
+        let byte = chunk[i]
+        if byte == 0 { break }
+        at = at ^ byte.to_u64()
+        if at >= m.trie.len() { break }
+        let unit = m.trie[at]
+        if (unit & 0x800000FF) != byte.to_u32() { break }
+        at = at ^ jump(unit)
+        if ((unit >> 8) & 1) == 1 {
+            if at >= m.trie.len() { break }
+            let k = (m.trie[at] & 0x7FFFFFFF).to_u64()
+            while k < m.replacements.len() && m.replacements[k] != 0 {
+                out.push_byte(m.replacements[k])
+                k += 1
+            }
+            return true
+        }
+    }
+    false
+}
+
+/// Replaces a grapheme, or else each of its characters.
+priv fn CharsMap.apply_cluster(m: CharsMap, cluster: [u8], mut out: std.bytes.Bytes) {
+    if cluster.len < 6 && m.replace(cluster, mut out) { return }
+    let start: u64 = 0
+    while start < cluster.len {
+        let end = start + utf8_width(cluster[start])
+        if !m.replace(cluster[start..end], mut out) {
+            for i in start..end { out.push_byte(cluster[i]) }
+        }
+        start = end
+    }
+}
+
+priv fn utf8_width(lead: u8) -> u64 {
+    if lead < 0x80 { 1 } else if lead < 0xE0 { 2 } else if lead < 0xF0 { 3 } else { 4 }
+}
+
+/// The scalar that starts at `at` in valid UTF-8.
+priv fn scalar_at(b: [u8], at: u64) -> u32 {
+    let lead = b[at].to_u32()
+    if lead < 0x80 { return lead }
+    let width = utf8_width(b[at])
+    let c = lead & (0x7F >> width.to_u32())
+    for i in 1..width { c = (c << 6) | (b[at + i].to_u32() & 0x3F) }
+    c
+}
+
+/// Whether a grapheme cluster surely ends before `at`: between two ASCII bytes it
+/// always does, except in "\r\n".
+priv fn boundary(text: [u8], at: u64) -> bool {
+    at == text.len || (text[at] < 0x80 && text[at - 1] < 0x80 && text[at - 1] != '\r')
+}
+
+/// Appends `text` to `out` with the replacements made.
+priv fn CharsMap.apply(m: CharsMap, text: [u8], mut out: std.bytes.Bytes) {
+    let at: u64 = 0
+    while at < text.len {
+        // ASCII characters that stay as they are get copied as they are
+        while at < text.len && text[at] < 0x80 && !m.mapped_ascii[text[at].to_u64()] && boundary(text, at + 1) {
+            out.push_byte(text[at])
+            at += 1
+        }
+        if at < text.len {
+            let end = at + 1
+            while !boundary(text, end) { end += 1 }
+            m.apply_clusters(text[at..end], mut out)
+            at = end
+        }
+    }
+}
+
+/// Replaces each grapheme cluster of `text`.
+priv fn CharsMap.apply_clusters(m: CharsMap, text: [u8], mut out: std.bytes.Bytes) {
+    let clusters = Clusters {}
+    let start: u64 = 0
+    let at: u64 = 0
+    while at < text.len {
+        if clusters.push(scalar_at(text, at)) {
+            m.apply_cluster(text[start..at], mut out)
+            start = at
+        }
+        at += utf8_width(text[at])
+    }
+    if start < text.len { m.apply_cluster(text[start..text.len], mut out) }
+}
+
+/// The normalizer chain: the character map, then spaces around some punctuation,
+/// single spaces, and `▁` at the start of every word.
+pub struct SpNormalizer {
+    charsmap: Option<CharsMap>
+    /// For each ASCII byte, whether it is a word of its own.
+    isolated: Vec<bool>
+}
+
+priv fn SpNormalizer.parse(root: std.json.Cursor) -> SpNormalizer fails { BadModel, std.json.Bad } {
+    let n = SpNormalizer { charsmap: Option.None, isolated: Vec.filled(128, false) }
+    let flags = ChainFlags {}
+    n.add_step(root.field("normalizer")?, mut flags)?
+
+    // `Metaspace` is a pre-tokenizer in the older file format, and the last normalizer
+    // in the newer one. Either way it must not split the text.
+    let pre = root.field("pre_tokenizer")?
+    if pre.kind()? != std.json.Kind.Null {
+        if pre.field("type")?.as_str()? != "Metaspace" || pre.field("split")?.as_bool()?
+            || pre.field("replacement")?.as_str()? != "\u{2581}" {
+            fail BadModel { why: "only a Metaspace that does not split is supported" }
+        }
+        flags.metaspace = true
+    }
+    if !(flags.metaspace && flags.collapses && flags.strips) {
+        fail BadModel { why: "unsupported SentencePiece normalizer chain" }
+    }
+    n
+}
+
+/// What the normalizer chain has been seen to do.
+priv struct ChainFlags {
+    collapses: bool = false
+    strips: bool = false
+    metaspace: bool = false
+}
+
+priv fn SpNormalizer.add_step(mut n: SpNormalizer, step: std.json.Cursor, mut flags: ChainFlags)
+    fails { BadModel, std.json.Bad } {
+    let kind = step.field("type")?.as_str()?
+    if kind == "Sequence" {
+        let members = step.field("normalizers")?
+        while members.next_elem()? is .Some(member) { n.add_step(member, mut flags)? }
+    } else if kind == "Precompiled" {
+        let encoded = step.field("precompiled_charsmap")?.as_str()?
+        let bytes = (try std.enc.base64_decode_vec(std.bytes.of_str(encoded).view_of(), std.enc.Base64.Standard))
+        let .Ok(bytes) = bytes else { fail BadModel { why: "broken charsmap" } }
+        n.charsmap = Option.Some(CharsMap.parse(bytes.view_of())?)
+    } else if kind == "Replace" {
+        let content = step.field("content")?.as_str()?
+        let pattern = step.field("pattern")?
+        if pattern.get_field("Regex")? is .Some(regex) {
+            let regex = regex.as_str()?
+            if regex == "\\s+" && content == " " { flags.collapses = true }
+            else if !(regex == " {2,}" && content == " ") { fail BadModel { why: "unsupported Replace regex" } }
+        } else {
+            let literal = pattern.field("String")?.as_str()?
+            if literal.len() != 1 || literal.byte(0) >= 128 || content != " ${literal} " {
+                fail BadModel { why: "unsupported Replace pattern" }
+            }
+            n.isolated[literal.byte(0).to_u64()] = true
+        }
+    } else if kind == "Strip" {
+        flags.strips = true
+    } else if kind == "MetaspaceNormalizer" {
+        flags.metaspace = true
+    } else {
+        fail BadModel { why: "unsupported normalizer" }
+    }
+}
+
+/// Appends `▁` and `word` to `out`.
+priv fn push_word(word: [u8], mut out: std.bytes.Bytes) {
+    let marked = word.len >= 3 && scalar_at(word, 0) == METASPACE
+    if !(out.len() == 0 && marked) { push_utf8(METASPACE, mut out) }
+    for i in 0..word.len { out.push_byte(word[i]) }
+}
+
+/// Writes the normalized form of `text` to `out`, using `mapped` as a buffer.
+priv fn SpNormalizer.normalize(n: SpNormalizer, text: str, mut mapped: std.bytes.Bytes, mut out: std.bytes.Bytes) {
+    mapped.clear()
+    out.clear()
+    if n.charsmap is .Some(charsmap) {
+        charsmap.apply(std.bytes.of_str(text).view_of(), mut mapped)
+    } else {
+        for b in std.bytes.of_str(text) { mapped.push_byte(b) }
+    }
+    let bytes = mapped.view_of()
+    let start: u64 = 0 // start of the word being read
+    let at: u64 = 0
+    while at < bytes.len {
+        let lead = bytes[at]
+        let width = utf8_width(lead)
+        let space = if lead < 0x80 {
+            lead == 32 || (lead >= 9 && lead <= 13)
+        } else {
+            in_ranges(CLEAN_SPACE, scalar_at(bytes, at))
+        }
+        let alone = lead < 0x80 && n.isolated[lead.to_u64()]
+        if space || alone {
+            if start < at { push_word(bytes[start..at], mut out) }
+            if alone { push_word(bytes[at..at + 1], mut out) }
+            start = at + width
+        }
+        at += width
+    }
+    if start < bytes.len { push_word(bytes[start..bytes.len], mut out) }
+}
+
+/// The best way to reach a byte position of the text.
+pub struct Step {
+    score: f64
+    /// Where the last piece starts.
+    start: u64
+    id: u32
+    reached: bool
+}
+
+priv fn reach(mut steps: Vec<Step>, at: u64, score: f64, start: u64, id: u32) {
+    if !steps[at].reached || score > steps[at].score {
+        steps[at] = Step { score, start, id, reached: true }
+    }
+}
+
+pub struct Unigram {
+    normalizer: SpNormalizer
+    trie: Trie
+    scores: Vec<f64>
+    unk: u32
+    unknown_score: f64
+}
+
+pub fn Unigram.parse(root: std.json.Cursor) -> Unigram fails { BadModel, std.json.Bad } {
+    let normalizer = SpNormalizer.parse(root)?
+    let model = root.field("model")?
+    if model.opt_bool("byte_fallback")? is .Some(true) { fail BadModel { why: "byte_fallback is not supported" } }
+    let unk = model.field("unk_id")?.as_u64()?.to_u32()
+
+    let blob = std.bytes.Bytes.new()
+    let at: Vec<u64> = [0]
+    let scores: Vec<f64> = []
+    let worst = 0.0
+    let vocab = model.field("vocab")?
+    while vocab.next_elem()? is .Some(entry) {
+        let pair = entry
+        let .Some(token) = pair.next_elem()? else { fail BadModel { why: "empty vocabulary entry" } }
+        let .Some(score) = pair.next_elem()? else { fail BadModel { why: "vocabulary entry without a score" } }
+        let token = token.as_str()?
+        for i in 0..token.len() { blob.push_byte(token.byte(i)) }
+        at.push(blob.len())
+        let score = score.as_f64()?
+        if scores.len() == 0 || score < worst { worst = score }
+        scores.push(score)
+    }
+    if unk.to_u64() >= scores.len() { fail BadModel { why: "unk_id is outside the vocabulary" } }
+    let trie = Trie.build(blob.view_of(), at.view_of())
+    Unigram { normalizer, trie, scores, unk, unknown_score: worst - UNKNOWN_PENALTY }
+}
+
+/// Appends the ids of the best split of `text` (Viterbi), at most `max_length` of them,
+/// with runs of unknown characters as one token.
+pub fn Unigram.encode(u: Unigram, text: str, max_length: u64, mut s: Scratch, mut ids: Vec<u32>) {
+    u.normalizer.normalize(text, mut s.word, mut s.normalized)
+    let t = s.normalized.view_of()
+    s.steps.clear()
+    for _ in 0..=t.len { s.steps.push(Step { score: 0.0, start: 0, id: 0, reached: false }) }
+
+    let start: u64 = 0
+    while start < t.len {
+        let before = s.steps[start].score
+        let width = utf8_width(t[start])
+        let single = false
+        let node = u.trie.root[t[start].to_u64()].to_u64()
+        let len: u64 = 1
+        while node != 0 {
+            let piece = u.trie.piece[node]
+            if piece != 0 {
+                if len == width { single = true }
+                reach(mut s.steps, start + len, u.scores[(piece - 1).to_u64()] + before, start, piece - 1)
+            }
+            if start + len >= t.len { break }
+            node = u.trie.child(node, t[start + len])
+            len += 1
+        }
+        if !single { reach(mut s.steps, start + width, u.unknown_score + before, start, u.unk) }
+        start += width
+    }
+
+    s.pieces.clear()
+    let at = t.len
+    while at > 0 {
+        let step_id = s.steps[at].id
+        let repeated = step_id == u.unk && s.pieces.len() > 0 && s.pieces[s.pieces.len() - 1] == u.unk
+        if !repeated { s.pieces.push(step_id) }
+        at = s.steps[at].start
+    }
+    let keep = std.num.min(s.pieces.len(), max_length)
+    for i in 0..keep { ids.push(s.pieces[s.pieces.len() - 1 - i]) }
+}

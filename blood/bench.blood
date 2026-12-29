@@ -1,0 +1,98 @@
+namespace statembed.bench
+
+/// The statembed bench contract, see bench/README.md.
+priv struct Options {
+    model: str = ""
+    corpus: str = ""
+    batch: u64 = 16
+    normalize: bool = true
+    iters: u64 = 5
+    warmup: u64 = 1
+    out_emb: str = ""
+    out_ids: str = ""
+}
+
+priv fn parse_options(args: Vec<str>) -> Options fails { std.Malformed, std.Overflow, statembed.BadModel } {
+    let o = Options {}
+    let i: u64 = 0
+    while i + 1 < args.len() {
+        let key = args[i].clone()
+        let value = args[i + 1].clone()
+        if key == "--model" { o.model = value }
+        else if key == "--corpus" { o.corpus = value }
+        else if key == "--batch" { o.batch = std.num.parse_u64(value)? }
+        else if key == "--normalize" { o.normalize = value != "0" }
+        else if key == "--iters" { o.iters = std.num.parse_u64(value)? }
+        else if key == "--warmup" { o.warmup = std.num.parse_u64(value)? }
+        else if key == "--out-emb" { o.out_emb = value }
+        else if key == "--out-ids" { o.out_ids = value }
+        else { fail statembed.BadModel { why: "unknown argument" } }
+        i += 2
+    }
+    o
+}
+
+pub fn main() needs { std.sys.Fs, std.sys.Env, std.sys.Stdio }
+    fails { std.sys.IoError, std.Malformed, std.Overflow, std.json.Bad, statembed.BadModel } {
+    let o = parse_options(std.os.args())?
+
+    let t0 = std.perf.now_ns()
+    let table = statembed.Table.parse(std.sys.Fs.read("${o.model}/model.safetensors")?.view_of())?
+    let tk = statembed.Tokenizer.parse(std.sys.Fs.read("${o.model}/tokenizer.json")?.view_of())?
+    let load_s = (std.perf.now_ns() - t0).to_f64() / 1.0e9
+
+    let corpus = std.sys.Fs.read_text(o.corpus)?
+    let texts = corpus.split("\n")
+    let _ = (try texts.pop()).ok() // the final newline ends the last text
+
+    let ids: Vec<Vec<u32>> = []
+    for i in 0..std.num.min(o.batch, texts.len()) { ids.push([]) }
+    let out: Vec<f32> = Vec.filled(texts.len() * table.dim, 0.0f32)
+    let iters = ""
+    provide { std.tasks.PoolTasks } {
+        for i in 0..o.warmup + o.iters {
+            let t1 = std.perf.now_ns()
+            let done: u64 = 0
+            while done < texts.len() {
+                let end = std.num.min(done + o.batch, texts.len())
+                statembed.tokenize(tk, texts.view_of()[done..end], mut ids.items.slice_mut(0, end - done))
+                let _ = ids.len().black_box()
+                done = end
+            }
+            let t2 = std.perf.now_ns()
+            statembed.embed(table, tk, texts.view_of(), o.batch, o.normalize, mut ids, mut out)
+            let t3 = std.perf.now_ns()
+            if i >= o.warmup {
+                if !iters.is_empty() { iters.push(",") }
+                let tokenize_s = (t2 - t1).to_f64() / 1.0e9
+                let total_s = (t3 - t2).to_f64() / 1.0e9
+                iters.push("{\"total_s\":$total_s,\"tokenize_s\":$tokenize_s}")
+            }
+        }
+    }
+
+    if !o.out_emb.is_empty() {
+        let bytes = std.bytes.Bytes.with_capacity(out.len() * 4)
+        for x in out { bytes.push_u32_le(x.to_bits()) }
+        std.sys.Fs.write(o.out_emb, std.bytes.Bytes.into_vec(move bytes))?
+    }
+    if !o.out_ids.is_empty() {
+        let dump = std.bytes.Bytes.new()
+        let s = statembed.Scratch.new()
+        let line: Vec<u32> = []
+        for i in 0..texts.len() {
+            line.clear()
+            tk.encode(texts[i], mut s, mut line)
+            for k in 0..line.len() {
+                if k > 0 { dump.push_byte(' ') }
+                dump.push_u64(line[k].to_u64())
+            }
+            dump.push_byte('\n')
+        }
+        std.sys.Fs.write(o.out_ids, std.bytes.Bytes.into_vec(move dump))?
+    }
+
+    let n = texts.len()
+    let dim = table.dim
+    std.sys.Stdio.write_out("{\"impl\":\"blood\",\"texts\":$n,\"dim\":$dim,\"load_s\":$load_s,\"iters\":[$iters]}\n")?
+}

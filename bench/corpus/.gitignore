@@ -1,0 +1,4 @@
+# BEIR texts, made by make_beir_corpus.py
+fiqa.txt
+scidocs.txt
+trec-covid.txt

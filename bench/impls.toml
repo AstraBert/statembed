@@ -1,0 +1,29 @@
+# One entry per implementation. Paths are relative to this directory.
+# `build`: optional shell command run before benchmarking. `cmd`: argv prefix; the
+# runner appends the contract arguments (see README.md).
+
+# The baseline, as statembed worked before: the Hugging Face tokenizer (which uses its
+# own threads) and pooling on one thread.
+[impls.rust-hf]
+build = "cargo build --release --no-default-features --manifest-path impls/rust/Cargo.toml --target-dir impls/rust/target-serial"
+cmd = ["impls/rust/target-serial/release/statembed-bench", "--tokenizer", "hf"]
+
+# statembed with its default features.
+[impls.rust]
+build = "cargo build --release --manifest-path impls/rust/Cargo.toml"
+cmd = ["impls/rust/target/release/statembed-bench"]
+
+# statembed without `rayon`: one thread.
+[impls.rust-serial]
+build = "cargo build --release --no-default-features --manifest-path impls/rust/Cargo.toml --target-dir impls/rust/target-serial"
+cmd = ["impls/rust/target-serial/release/statembed-bench"]
+
+# The Blood port, on all cores (`BLOOD_THREADS` sets the number).
+[impls.blood]
+build = "cd ../blood && ~/.blood/bin/blood build statembed.bench.main -o target/statembed-bench"
+cmd = ["../blood/target/statembed-bench"]
+
+# The Blood port on one thread. It runs the binary that `blood` builds.
+[impls.blood-serial]
+build = "cd ../blood && ~/.blood/bin/blood build statembed.bench.main -o target/statembed-bench"
+cmd = ["env", "BLOOD_THREADS=1", "../blood/target/statembed-bench"]

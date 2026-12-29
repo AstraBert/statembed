@@ -1,0 +1,22 @@
+[package]
+name = "statembed-bench"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+# Standalone: not part of the repository's Cargo workspace.
+[workspace]
+
+[dependencies]
+statembed = { path = "../../../crates/statembed", default-features = false, features = ["simd"] }
+tokenizers = { version = "1.0.0-rc.2", default-features = false, features = ["regex"] }
+serde_json = "1"
+
+[features]
+default = ["rayon"]
+rayon = ["statembed/rayon"]
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1

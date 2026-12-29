@@ -1,0 +1,221 @@
+namespace statembed
+
+/// One of the two tokenizers of the MinishLab models.
+pub enum Tokenizer {
+    WordPiece(WordPiece),
+    Unigram(Unigram, u64),
+}
+
+/// A WordPiece tokenizer with BERT normalization and pre-tokenization.
+pub struct WordPiece {
+    /// Every token of the vocabulary.
+    first: Map<str, u32>
+    /// The `##` tokens, without their prefix.
+    next: Map<str, u32>
+    unk: u32
+    max_word_chars: u64
+    max_length: u64
+    strip_accents: bool
+    /// Words are cut into chunks of at most this many characters, or 0 for no limit.
+    chunk_chars: u64
+    added: Option<AddedTokens>
+}
+
+/// Buffers that `Tokenizer.encode` reuses from one text to the next.
+pub struct Scratch {
+    scalars: Vec<u32>
+    word: std.bytes.Bytes
+    pieces: Vec<u32>
+    normalized: std.bytes.Bytes
+    steps: Vec<Step>
+}
+
+pub fn Scratch.new() -> Scratch {
+    Scratch { scalars: [], word: std.bytes.Bytes.new(), pieces: [], normalized: std.bytes.Bytes.new(), steps: [] }
+}
+
+/// Reads a `tokenizer.json`. Refuses settings this port does not implement.
+pub fn Tokenizer.parse(json: [u8]) -> Tokenizer fails { BadModel, std.json.Bad } {
+    let root = std.json.Cursor.new(json)
+    let max_length: u64 = 512
+    if root.get_field("truncation")? is .Some(t) {
+        if t.kind()? != std.json.Kind.Null { max_length = t.field("max_length")?.as_u64()? }
+    }
+    if root.field("model")?.opt_str("type")? is .Some(kind) && kind == "Unigram" {
+        return Tokenizer.Unigram(Unigram.parse(root)?, max_length)
+    }
+    // older Unigram files have no `type`
+    if root.field("model")?.get_field("unk_id")? is .Some(_) {
+        return Tokenizer.Unigram(Unigram.parse(root)?, max_length)
+    }
+    Tokenizer.WordPiece(WordPiece.parse(root, max_length)?)
+}
+
+priv fn WordPiece.parse(root: std.json.Cursor, max_length: u64) -> WordPiece fails { BadModel, std.json.Bad } {
+    let normalizer = root.field("normalizer")?
+    if normalizer.field("type")?.as_str()? != "BertNormalizer"
+        || !normalizer.field("clean_text")?.as_bool()?
+        || !normalizer.field("handle_chinese_chars")?.as_bool()?
+        || !normalizer.field("lowercase")?.as_bool()? {
+        fail BadModel { why: "only a lowercasing BertNormalizer is supported" }
+    }
+    // `null` follows `lowercase`, which is on
+    let strip = normalizer.field("strip_accents")?
+    let strip_accents = strip.kind()? == std.json.Kind.Null || strip.as_bool()?
+    let chunk_chars = parse_chunk_chars(root.field("pre_tokenizer")?)?
+    let model = root.field("model")?
+    if model.field("type")?.as_str()? != "WordPiece" || model.field("continuing_subword_prefix")?.as_str()? != "##" {
+        fail BadModel { why: "only WordPiece with the ## prefix is supported" }
+    }
+
+    let first: Map<str, u32> = Map.new()
+    let next: Map<str, u32> = Map.new()
+    let vocab = model.field("vocab")?
+    while vocab.next_field()? is .Some(entry) {
+        let token = std.json.key_str(entry.key_raw)?
+        let id = entry.value.as_u64()?.to_u32()
+        if token.starts_with("##") { next.insert(token[2u64..token.len()].clone(), id) }
+        first.insert(move token, id)
+    }
+
+    let unk_token = model.field("unk_token")?.as_str()?
+    let .Some(unk) = first.lookup_str(unk_token) else { fail BadModel { why: "unk_token is not in the vocabulary" } }
+    let max_word_chars = model.field("max_input_chars_per_word")?.as_u64()?
+    let added = AddedTokens.parse(root)?
+    WordPiece { first, next, unk, max_word_chars, max_length, strip_accents, chunk_chars, added }
+}
+
+/// Checks that the pre-tokenizer is `BertPreTokenizer`, alone or followed by
+/// `FixedLength`, and returns the length of the latter or 0.
+priv fn parse_chunk_chars(pre: std.json.Cursor) -> u64 fails { BadModel, std.json.Bad } {
+    let kind = pre.field("type")?.as_str()?
+    if kind == "BertPreTokenizer" { return 0 }
+    if kind == "Sequence" {
+        let steps = pre.field("pretokenizers")?
+        if steps.next_elem()? is .Some(bert) && bert.field("type")?.as_str()? == "BertPreTokenizer" {
+            if steps.next_elem()? is .Some(fixed) && fixed.field("type")?.as_str()? == "FixedLength" {
+                let length = fixed.field("length")?.as_u64()?
+                if length > 0 && steps.next_elem()? is .None { return length }
+            }
+        }
+    }
+    fail BadModel { why: "only BertPreTokenizer, with an optional FixedLength, is supported" }
+}
+
+/// Appends the ids of `text` to `ids`: truncated to `max_length`, then without the unknown token.
+pub fn Tokenizer.encode(tk: Tokenizer, text: str, mut s: Scratch, mut ids: Vec<u32>) {
+    match tk {
+        Tokenizer.WordPiece(wordpiece) => wordpiece.encode(text, mut s, mut ids),
+        // the unknown token of a Unigram tokenizer is kept
+        Tokenizer.Unigram(unigram, max_length) => unigram.encode(text, max_length, mut s, mut ids),
+    }
+}
+
+priv fn WordPiece.encode(tk: WordPiece, text: str, mut s: Scratch, mut ids: Vec<u32>) {
+    s.pieces.clear()
+    if tk.added is .Some(added) {
+        let done: u64 = 0 // end of the last added token
+        let at: u64 = 0
+        while at < text.len() && s.pieces.len() < tk.max_length {
+            let (len, id) = added.longest_at(text, at)
+            if len == 0 {
+                at += 1
+                continue
+            }
+            if done < at { tk.segment(text[done..at], mut s) }
+            s.pieces.push(id)
+            at += len
+            done = at
+        }
+        if done < text.len() && s.pieces.len() < tk.max_length { tk.segment(text[done..text.len()], mut s) }
+    } else {
+        tk.segment(text, mut s)
+    }
+    let keep = std.num.min(s.pieces.len(), tk.max_length)
+    for i in 0..keep {
+        if s.pieces[i] != tk.unk { ids.push(s.pieces[i]) }
+    }
+}
+
+/// Appends the pieces of a text without added tokens to `s.pieces`, and stops once
+/// there are `max_length` of them.
+priv fn WordPiece.segment(tk: WordPiece, text: str, mut s: Scratch) {
+    normalize(text, tk.strip_accents, mut s.scalars)
+    s.word.clear()
+    let chars: u64 = 0 // scalars in `s.word`
+    for c in s.scalars {
+        let space = c == 32 || (c >= 128 && in_ranges(SPACE, c))
+        let punct = !space && in_ranges(PUNCT, c)
+        if space || punct {
+            tk.word_piece(s.word.view_of(), chars, mut s.pieces)
+            s.word.clear()
+            chars = 0
+            if punct {
+                push_utf8(c, mut s.word)
+                tk.word_piece(s.word.view_of(), 1, mut s.pieces)
+                s.word.clear()
+            }
+            if s.pieces.len() >= tk.max_length { return }
+        } else {
+            if chars == tk.chunk_chars && chars != 0 {
+                tk.word_piece(s.word.view_of(), chars, mut s.pieces)
+                s.word.clear()
+                chars = 0
+            }
+            push_utf8(c, mut s.word)
+            chars += 1
+        }
+    }
+    tk.word_piece(s.word.view_of(), chars, mut s.pieces)
+}
+
+/// Splits one word into the longest matching pieces, or `unk` if some part has none.
+priv fn WordPiece.word_piece(tk: WordPiece, word: [u8], chars: u64, mut out: Vec<u32>) {
+    if word.len == 0 { return }
+    if chars > tk.max_word_chars {
+        out.push(tk.unk)
+        return
+    }
+    let mark = out.len()
+    let start: u64 = 0
+    while start < word.len {
+        let end = word.len
+        let found = false
+        while end > start {
+            let piece = word[start..end]
+            let hit = if start == 0 { tk.first.lookup_bytes(piece) } else { tk.next.lookup_bytes(piece) }
+            if hit is .Some(id) {
+                out.push(id)
+                found = true
+                break
+            }
+            // step back over one UTF-8 scalar
+            end -= 1
+            while end > start && (word[end] & 0xC0) == 0x80 { end -= 1 }
+        }
+        if !found {
+            out.truncate(mark)
+            out.push(tk.unk)
+            return
+        }
+        start = end
+    }
+}
+
+priv fn push_utf8(c: u32, mut out: std.bytes.Bytes) {
+    if c < 0x80 {
+        out.push_byte(c.to_u8())
+    } else if c < 0x800 {
+        out.push_byte((0xC0 | (c >> 6)).to_u8())
+        out.push_byte((0x80 | (c & 0x3F)).to_u8())
+    } else if c < 0x10000 {
+        out.push_byte((0xE0 | (c >> 12)).to_u8())
+        out.push_byte((0x80 | ((c >> 6) & 0x3F)).to_u8())
+        out.push_byte((0x80 | (c & 0x3F)).to_u8())
+    } else {
+        out.push_byte((0xF0 | (c >> 18)).to_u8())
+        out.push_byte((0x80 | ((c >> 12) & 0x3F)).to_u8())
+        out.push_byte((0x80 | ((c >> 6) & 0x3F)).to_u8())
+        out.push_byte((0x80 | (c & 0x3F)).to_u8())
+    }
+}

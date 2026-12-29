@@ -1,0 +1,37 @@
+namespace statembed
+
+/// Mean-pools the rows of `table` picked by `ids` into `out` (length `table.dim`),
+/// then optionally L2-normalizes. No ids gives a zero vector.
+pub fn pool(table: Table, ids: [u32], normalize: bool, mut out: [f32]) requires out.len == table.dim {
+    let dim = table.dim
+    for i in 0..dim { out[i] = 0.0 }
+    if ids.len == 0 { return }
+
+    for id in ids {
+        let at = id.to_u64() * dim
+        add_into(mut out, table.values.view_of()[at..at + dim])
+    }
+
+    let n = ids.len.to_f32()
+    for i in 0..dim { out[i] = out[i] / n }
+
+    if normalize {
+        let squares: f32 = 0.0
+        for i in 0..dim { squares += out[i] * out[i] }
+        let norm = std.f32.max(squares.sqrt(), 1.0e-12)
+        for i in 0..dim { out[i] = out[i] / norm }
+    }
+}
+
+priv fn add_into(mut acc: [f32], src: [f32]) requires acc.len == src.len {
+    let i: u64 = 0
+    while i + 8 <= acc.len {
+        let sum = std.simd.f32x8.load_slice(acc, i) + std.simd.f32x8.load_slice(src, i)
+        sum.store_slice(mut acc, i)
+        i += 8
+    }
+    while i < acc.len {
+        acc[i] += src[i]
+        i += 1
+    }
+}

@@ -1,0 +1,24 @@
+namespace statembed
+
+priv fn tiny() -> Table {
+    // 3 rows of 10 values, so both the SIMD body and the scalar tail run
+    let values: Vec<f32> = []
+    for row in 0..3u64 {
+        for col in 0..10u64 { values.push((row * 10 + col).to_f32()) }
+    }
+    Table { values, vocab: 3, dim: 10 }
+}
+
+test "mean of two rows" {
+    let out: Vec<f32> = Vec.filled(10u64, 9.0f32)
+    let ids: Vec<u32> = [0u32, 2u32]
+    pool(tiny(), ids.view_of(), false, mut out)
+    for col in 0..10u64 { assert out[col] == col.to_f32() + 10.0 }
+}
+
+test "no ids gives zeros" {
+    let out: Vec<f32> = Vec.filled(10u64, 9.0f32)
+    let ids: Vec<u32> = []
+    pool(tiny(), ids.view_of(), true, mut out)
+    for col in 0..10u64 { assert out[col] == 0.0 }
+}

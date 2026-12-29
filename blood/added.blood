@@ -1,0 +1,51 @@
+namespace statembed
+
+/// Added tokens that are not special tokens: they are cut out of the raw text before
+/// the normalizer sees it, and each one is a token id of its own.
+pub struct AddedTokens {
+    trie: Trie
+    ids: Vec<u32>
+}
+
+/// The token that starts at `at`: the longest one, as its length in bytes and its id,
+/// or a length of 0.
+pub fn AddedTokens.longest_at(a: AddedTokens, text: str, at: u64) -> (u64, u32) {
+    let node = a.trie.root[text.byte(at).to_u64()].to_u64()
+    let len: u64 = 1
+    let found: u64 = 0
+    let id: u32 = 0
+    while node != 0 {
+        let piece = a.trie.piece[node]
+        if piece != 0 {
+            found = len
+            id = a.ids[(piece - 1).to_u64()]
+        }
+        if at + len >= text.len() { break }
+        node = a.trie.child(node, text.byte(at + len))
+        len += 1
+    }
+    (found, id)
+}
+
+/// The added tokens of a `tokenizer.json` that are not special, or `None` if there are none.
+pub fn AddedTokens.parse(root: std.json.Cursor) -> Option<AddedTokens> fails { BadModel, std.json.Bad } {
+    let blob = std.bytes.Bytes.new()
+    let at: Vec<u64> = [0]
+    let ids: Vec<u32> = []
+    if root.get_field("added_tokens")? is .Some(found) {
+        let list = found
+        while list.next_elem()? is .Some(token) {
+            if token.field("special")?.as_bool()? { continue }
+            if token.opt_bool("single_word")? is .Some(true) || token.opt_bool("lstrip")? is .Some(true)
+                || token.opt_bool("rstrip")? is .Some(true) || token.opt_bool("normalized")? is .Some(true) {
+                fail BadModel { why: "added tokens with matching options are not supported" }
+            }
+            let content = token.field("content")?.as_str()?
+            for i in 0..content.len() { blob.push_byte(content.byte(i)) }
+            at.push(blob.len())
+            ids.push(token.field("id")?.as_u64()?.to_u32())
+        }
+    }
+    if ids.len() == 0 { return Option.None }
+    Option.Some(AddedTokens { trie: Trie.build(blob.view_of(), at.view_of()), ids })
+}

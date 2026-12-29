@@ -2,7 +2,7 @@
 
 Fast, lightweight static text embeddings.
 
-`statembed` loads pre-trained static embedding models stored in the [Safetensors](https://github.com/huggingface/safetensors) format and produces fixed-length text embeddings via mean-pooling over token-level vectors, with optional L2 normalization. There's no neural network forward pass at inference time (just a lookup-and-average over an embedding matrix) which makes it extremely fast compared to transformer-based embedding models, at some cost to embedding quality.
+`statembed` loads the static embedding models of [MinishLab](https://huggingface.co/minishlab) and produces fixed-length text embeddings via mean-pooling over token-level vectors, with optional L2 normalization. There's no neural network forward pass at inference time (just a lookup-and-average over an embedding matrix) which makes it extremely fast compared to transformer-based embedding models, at some cost to embedding quality.
 
 This repository is a Cargo workspace with two crates:
 
@@ -10,6 +10,12 @@ This repository is a Cargo workspace with two crates:
 |-------|----------|--------------|
 | [`statembed`](crates/statembed) | Rust | Core library: model loading, tokenization, pooling, normalization. |
 | [`statembed-py`](crates/statembed-py) | Python (via [PyO3](https://pyo3.rs)) | Python bindings: embed texts, or pre-tokenized token IDs. |
+
+## New in 2.0
+
+- **MinishLab models only**, with `f32` weights in the [Safetensors](https://github.com/huggingface/safetensors) format. Other models are refused when they are loaded.
+- **Own tokenizers** (WordPiece and Unigram), which give the same token ids as Hugging Face `tokenizers`.
+- **Parallel batches by default**, with the `rayon` feature.
 
 ## How it works
 
@@ -22,7 +28,7 @@ This repository is a Cargo workspace with two crates:
 
 ```toml
 [dependencies]
-statembed = "1"
+statembed = "2"
 ```
 
 ```rust
@@ -32,7 +38,7 @@ let mut model = StaticEmbedding::from_dir("./my-model", Some(true), None, None)?
 let embedding = model.embed_text("hello world")?;
 ```
 
-The model directory must contain `model.safetensors` and `tokenizer.json`. Models can also be downloaded directly from the Hugging Face Hub with the `hf-hub` feature. See [`crates/statembed/README.md`](crates/statembed/README.md) for the full feature list (`simd`, `hf-hub`, `rayon`) and API details.
+The model directory must contain `model.safetensors` and `tokenizer.json`. Models can also be downloaded directly from the Hugging Face Hub with the `hf-hub` feature. See [`crates/statembed/README.md`](crates/statembed/README.md) for the full feature list (`simd` and `rayon`, on by default, and `hf-hub`) and API details.
 
 ## Python: `statembed-py`
 
@@ -59,18 +65,19 @@ This is a Cargo workspace (`resolver = "3"`); run standard Cargo commands from t
 ```bash
 cargo build
 cargo test
-cargo bench -p statembed   # compares against model2vec-rs
+cargo bench -p statembed   # Criterion benchmarks
 ```
+
+[`blood/`](blood) is an experimental port of the core to the [Blood](https://blood-lang.org) language (see [`pages/blood.html`](pages/blood.html)). [`bench/`](bench/README.md) compares it with the Rust implementation.
 
 ## Benchmarks
 
-`statembed` is compared against [`model2vec-rs`](https://github.com/MinishLab/model2vec-rs) (Rust) and [`model2vec`](https://github.com/MinishLab/model2vec) (Python) on `minishlab/potion-base-8M`, on single texts and on batches, with and without normalization. In our runs it is roughly 3 to 7 times faster on single texts and about 3 times faster on batches. See [`pages/index.html`](pages/index.html) for the full comparison.
+`statembed` is compared against [`model2vec-rs`](https://github.com/MinishLab/model2vec-rs) (Rust) and [`model2vec`](https://github.com/MinishLab/model2vec) (Python) on `minishlab/potion-base-8M`, on single texts and on batches, with and without normalization. In our latest runs (MacBook Pro M4) `model2vec` is faster: about twice as fast in Rust, and in Python slightly faster on single short texts and up to 5 times faster on batches. See [`pages/index.html`](pages/index.html) for the full comparison.
 
 ```bash
 # Rust (Criterion)
 cargo bench -p statembed --bench m2vec_benchmark   # model2vec-rs
 cargo bench -p statembed --bench embed_benchmark   # statembed
-cargo bench -p statembed --features rayon --bench embed_benchmark   # statembed with parallel pooling
 
 # Python (single uv script, builds statembed-py from this repo)
 uv run crates/statembed-py/benches/bench_vs_model2vec.py

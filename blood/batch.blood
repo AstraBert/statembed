@@ -1,0 +1,39 @@
+namespace statembed
+
+/// Texts per task. Small chunks spread long texts over the threads.
+priv fn chunk_len(texts: u64) -> u64 needs { std.tasks.Tasks } {
+    std.num.max(texts / (std.tasks.Tasks.width() * 8), 1)
+}
+
+/// Writes the token ids of `texts[i]` to `ids[i]`, on all threads.
+pub fn tokenize(tk: Tokenizer, texts: [str], mut ids: [Vec<u32>]) needs { std.tasks.Tasks }
+    requires ids.len == texts.len {
+    let chunk = chunk_len(texts.len)
+    std.tasks.par_for_chunks_mut(mut ids, chunk, |k: u64, mut part: [Vec<u32>]| {
+        let s = Scratch.new()
+        for i in 0..part.len {
+            part[i].clear()
+            tk.encode(texts[k * chunk + i], mut s, mut part[i])
+        }
+    })
+}
+
+/// One full pass: text to embeddings, written to `out` (`texts x dim`).
+pub fn embed(table: Table, tk: Tokenizer, texts: [str], batch_size: u64, normalize: bool,
+    mut ids: Vec<Vec<u32>>, mut out: Vec<f32>) needs { std.tasks.Tasks } {
+    let dim = table.dim
+    let done: u64 = 0
+    while done < texts.len {
+        let end = std.num.min(done + batch_size, texts.len)
+        let n = end - done
+        tokenize(tk, texts[done..end], mut ids.items.slice_mut(0, n))
+        let chunk = chunk_len(n)
+        let batch = ids.view_of()[0u64..n]
+        std.tasks.par_for_chunks_mut(mut out.items.slice_mut(done * dim, end * dim), chunk * dim, |k: u64, mut part: [f32]| {
+            for i in 0..part.len / dim {
+                pool(table, batch[k * chunk + i].view_of(), normalize, mut part[i * dim..(i + 1) * dim])
+            }
+        })
+        done = end
+    }
+}

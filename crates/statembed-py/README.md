@@ -32,7 +32,7 @@ from statembed_py import StaticEmbedding
 
 @lru_cache(maxsize=1)
 def get_embedding_model() -> StaticEmbedding:
-    # the directory must contain model.safetensors and tokenizer.json/tokenizer.v2.json
+    # the directory must contain model.safetensors and tokenizer.json
     return StaticEmbedding(model_dir="./my-model")
 
 embedding = get_embedding_model().embed_text("hello world")
@@ -60,11 +60,11 @@ Loads a model from a local directory containing `model.safetensors` and `tokeniz
 - `fallback_truncation_length: int | None` — truncation length used when the tokenizer sets none. Defaults to 512.
 - `eager_loading_threshold: int | None` — size in bytes (vocabulary × dimensions × 4) of the decoded model below which it is fully decoded at load time. Larger models are decoded on demand. Defaults to 256 MB.
 
-A `tokenizer.json` in the older v1 format is converted when it is loaded, and the result is saved next to it as `tokenizer.v2.json` so that later loads are faster. The original file is never changed. If the directory cannot be written, the model still loads.
+Only the models of [MinishLab](https://huggingface.co/minishlab) with `f32` weights and a WordPiece or Unigram tokenizer are supported. Others are refused when they are loaded.
 
 ### `embed_text(text: str) -> list[float]`
 
-Tokenizes the text and returns its embedding. The unknown token is removed before pooling.
+Tokenizes the text and returns its embedding. The unknown token of a WordPiece tokenizer is removed before pooling.
 
 ### `embed_texts(texts: Sequence[str], batch_size: int | None = None) -> list[list[float]]`
 

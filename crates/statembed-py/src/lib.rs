@@ -25,10 +25,8 @@ mod statembed_py {
         #[pyo3(signature = (model_dir, normalize = true, fallback_truncation_length = None, eager_loading_threshold = None))]
         /// Creates a `StaticEmbedding` from a local directory.
         ///
-        /// The directory must contain `model.safetensors` and `tokenizer.json`. When a
-        /// `tokenizer.json` in the older v1 format is loaded, it is converted and the result is
-        /// saved next to it as `tokenizer.v2.json`, which later models use. The original file
-        /// is never changed.
+        /// The directory must contain `model.safetensors` (`f32` weights) and
+        /// `tokenizer.json` (WordPiece or Unigram, as in the MinishLab models).
         ///
         /// # Arguments
         /// * `model_dir` - Path to the model directory.
@@ -57,8 +55,8 @@ mod statembed_py {
 
         /// Tokenizes `text` and returns its embedding.
         ///
-        /// The tokenizer and the model are loaded lazily on first call. The unknown token is
-        /// removed from the text before pooling.
+        /// The tokenizer and the model are loaded lazily on first call. The unknown token of a
+        /// WordPiece tokenizer is removed from the text before pooling.
         fn embed_text(&mut self, text: &str) -> PyResult<Vec<f32>> {
             self.core
                 .embed_text(text)

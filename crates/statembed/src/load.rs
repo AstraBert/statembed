@@ -16,39 +16,11 @@ use crate::errors::LoadError;
 use memmap2::Mmap;
 use serde::{Deserialize, Serialize};
 
-/// Supported data types for tensor elements.
+/// Data type of the tensor elements. Only `f32` weights are supported.
 #[allow(clippy::upper_case_acronyms)]
 #[derive(Debug, Serialize, Deserialize, Clone, Copy, Eq, PartialEq, Hash)]
 pub enum DataType {
-    F64,
     F32,
-    F16,
-    BF16,
-    I64,
-    I32,
-    I16,
-    I8,
-    U8,
-    BOOL,
-}
-
-impl DataType {
-    /// Returns the size of each element in bytes.
-    #[allow(clippy::wrong_self_convention)]
-    pub fn to_size(&self) -> usize {
-        match self {
-            Self::BF16 => 2,
-            Self::F32 => 4,
-            Self::F64 => 8,
-            Self::BOOL => 1,
-            Self::I16 => 2,
-            Self::I32 => 4,
-            Self::I8 => 1,
-            Self::I64 => 8,
-            Self::U8 => 1,
-            Self::F16 => 2,
-        }
-    }
 }
 
 /// The raw bytes of a tensor, borrowed from a memory-mapped Safetensors file.
@@ -87,6 +59,15 @@ fn header_to_details(header: &[u8]) -> Result<TensorDetails, LoadError> {
     for (k, v) in map {
         if k == "__metadata__" {
             continue;
+        }
+        if let Some(dtype) = v.get("dtype").and_then(|d| d.as_str())
+            && dtype != "F32"
+        {
+            return Err(LoadError {
+                cause: format!(
+                    "Unsupported tensor dtype {dtype} for '{k}': only F32 weights are supported"
+                ),
+            });
         }
         match serde_json::from_value::<TensorDetails>(v) {
             Ok(td) => return Ok(td),
@@ -201,6 +182,15 @@ mod tests {
         bytes.extend(header.as_bytes());
         bytes.extend(data);
         bytes
+    }
+
+    #[test]
+    fn test_load_safetensors_other_dtype_fails() {
+        let header = r#"{"embeddings":{"dtype":"F16","shape":[2,2],"data_offsets":[0,8]}}"#;
+        let path = write_temp_file("f16", &safetensors_bytes(header, &[0u8; 8]));
+        let err = load_safetensors_file(&path).unwrap_err();
+        std::fs::remove_file(&path).ok();
+        assert!(err.cause.contains("only F32"), "{}", err.cause);
     }
 
     #[test]

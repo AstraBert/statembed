@@ -1,0 +1,85 @@
+namespace statembed.ffi
+
+extern service Pipe {
+    fn read(fd: i32, mut buf: [u8]) -> i64 = "read"
+    fn write(fd: i32, buf: [u8]) -> i64 = "write"
+}
+
+priv fn read_exact(fd: i32, mut buf: [u8]) -> bool needs { Pipe } {
+    let done: u64 = 0
+    let len = buf.len
+    while done < len {
+        let n = Pipe.read(fd, mut buf[done..len])
+        if n <= 0 { return false }
+        done += n.to_u64()
+    }
+    true
+}
+
+priv fn write_all(fd: i32, bytes: [u8]) -> bool needs { Pipe } {
+    let done: u64 = 0
+    while done < bytes.len {
+        let n = Pipe.write(fd, bytes[done..bytes.len])
+        if n <= 0 { return false }
+        done += n.to_u64()
+    }
+    true
+}
+
+priv fn read_u32(fd: i32) -> Option<u32> needs { Pipe } {
+    let b: Vec<u8> = Vec.filled(4, 0u8)
+    if !read_exact(fd, mut b.items.slice_mut(0, 4)) { return Option.None }
+    Option.Some(b[0].to_u32() | (b[1].to_u32() << 8) | (b[2].to_u32() << 16) | (b[3].to_u32() << 24))
+}
+
+/// One batch is a `u32` count, then a `u32` length and the UTF-8 bytes of each text.
+priv fn read_batch(fd: i32, mut texts: Vec<str>) -> bool needs { Pipe } fails { std.Malformed } {
+    texts.clear()
+    if read_u32(fd) is .Some(count) {
+        for _ in 0..count.to_u64() {
+            if read_u32(fd) is .Some(len) {
+                let bytes: Vec<u8> = Vec.filled(len.to_u64(), 0u8)
+                if !read_exact(fd, mut bytes.items.slice_mut(0, len.to_u64())) { return false }
+                texts.push(std.text.from_utf8(bytes)?)
+            } else {
+                return false
+            }
+        }
+    }
+    texts.len() > 0
+}
+
+priv fn serve_batches(table: statembed.Table, tk: statembed.Tokenizer, requests: i32, responses: i32,
+    normalize: bool) needs { Pipe, std.tasks.Tasks } fails { std.Malformed } {
+    let texts: Vec<str> = []
+    let ids: Vec<Vec<u32>> = []
+    let out: Vec<f32> = []
+    while read_batch(requests, mut texts)? {
+        let n = texts.len()
+        while ids.len() < n { ids.push([]) }
+        out = Vec.filled(n * table.dim, 0.0f32)
+        statembed.embed(table, tk, texts.view_of(), n, normalize, mut ids, mut out)
+        let bytes = std.bytes.Bytes.with_capacity(out.len() * 4)
+        for x in out { bytes.push_u32_le(x.to_bits()) }
+        if !write_all(responses, std.bytes.Bytes.into_vec(move bytes).view_of()) { return }
+    }
+}
+
+/// Loads a model, writes its dimension, then embeds batches from `requests` until a
+/// batch of zero texts. Returns 0 on success.
+@export("statembed_serve")
+pub fn serve(model: [u8], tokenizer: [u8], requests: i32, responses: i32, normalize: bool) -> i32 {
+    provide { Pipe, std.tasks.PoolTasks } {
+        try {
+            let table = statembed.Table.parse(model)?
+            let tk = statembed.Tokenizer.parse(tokenizer)?
+            let dim = std.bytes.Bytes.new()
+            dim.push_u32_le(table.dim.to_u32())
+            if !write_all(responses, std.bytes.Bytes.into_vec(move dim).view_of()) { return 1 }
+            serve_batches(table, tk, requests, responses, normalize)?
+            0
+        } catch {
+            _ => 1
+        }
+    }
+}

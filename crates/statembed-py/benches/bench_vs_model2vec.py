@@ -2,12 +2,15 @@
 # requires-python = ">=3.10"
 # dependencies = [
 #     "statembed-py",
-#     "model2vec",
+#     "model2vec>=0.13,<0.14",
 #     "huggingface-hub",
 # ]
 #
 # [tool.uv.sources]
 # statembed-py = { path = "..", editable = false }
+#
+# [tool.uv]
+# reinstall-package = ["statembed-py"]
 # ///
 """Benchmarks statembed-py against model2vec (Python) on minishlab/potion-base-8M.
 
@@ -17,7 +20,7 @@ Run from anywhere:
     uv run crates/statembed-py/benches/bench_vs_model2vec.py --repeats 50 --out bench-runs/python.json
 
 statembed-py is built from this repository (release profile, via maturin), so Rust and
-maturin must be installed. The texts and batch sizes match the Rust benchmarks.
+maturin must be installed. The texts match the Rust benchmarks. Each call gets the whole batch.
 """
 
 import argparse
@@ -30,7 +33,6 @@ from model2vec import StaticModel
 from statembed_py import StaticEmbedding
 
 MODEL = "minishlab/potion-base-8M"
-BATCH_SIZE = 16
 BATCH_TOTALS = (16, 64, 256)
 
 TEXTS = [
@@ -92,10 +94,10 @@ def main() -> None:
             texts = make_texts(n)
             results[f"batch_{norm}/{n}"] = {
                 "model2vec": timeit(
-                    lambda: m2v.encode(texts, batch_size=BATCH_SIZE), args.repeats
+                    lambda: m2v.encode(texts), args.repeats
                 ),
                 "statembed": timeit(
-                    lambda: ours.embed_texts(texts, BATCH_SIZE), args.repeats
+                    lambda: ours.embed_texts(texts, n), args.repeats
                 ),
             }
 

@@ -1,0 +1,6 @@
+Package {
+    name: "statembed"
+    version: "0.1.0"
+    entry: "statembed.bench.main"
+    ffi: Ffi { symbols: ["read", "write", "statembed_serve"] }
+}
