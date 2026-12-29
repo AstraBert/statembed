@@ -9,6 +9,7 @@ bench/run.py --impl rust --impl blood         # pick some
 bench/run.py --save before                    # save to bench-runs/before.json
 bench/run.py --compare before                 # print the speed-up against a saved run
 bench/run.py --impl blood --score             # print one number: texts/s, or 0 if the output is wrong
+bench/run_all.sh                                  # every model and corpus, 100 rounds, output in bench-runs/all.txt
 ```
 
 The scripts run with [`uv`](https://docs.astral.sh/uv/) and use only the standard library.
