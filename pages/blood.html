@@ -468,27 +468,48 @@ figure{margin:0 0 16px}
 <tr><td class=l>Repetitions</td><td class=l>one pass over the data; the two versions take turns to go first</td></tr>
 <tr><td class=l>Timing</td><td class=l>each batch call, seen from Python. Download time is not counted</td></tr>
 <tr><td class=l>Check</td><td class=l>vectors of every 100th batch compared</td></tr>
-<tr><td class=l>Command</td><td class=l><code>bench/miracl.py --model … --batch 1000</code></td></tr>
+<tr><td class=l>Command</td><td class=l><code>bench/miracl.py --batch 1000</code>, with <code>--model</code> or <code>--model-dir</code></td></tr>
 </table></div>
-<p><b>potion-base-8M:</b> rust is 2.14× as fast as blood.</p>
+<p><b>Rust is faster than Blood:</b> 2.14× on potion-base-8M, 2.06× on potion-retrieval-32M, 1.81× on potion-multilingual-128M.</p>
 <figure class="box"><figcaption><h3>Throughput</h3><p class=dim>texts/s, higher is better.</p><div class=legend><span><i class="key rust"></i>rust</span><span><i class="key blood"></i>blood</span></div></figcaption>
 <div class=group>potion-base-8M</div>
 <div class=row title="potion-base-8M, rust: 372,244"><span>rust</span><div class=track><i class="rust" style="width:80.0%"></i><b>372,244</b></div></div>
 <div class=row title="potion-base-8M, blood: 174,187"><span>blood</span><div class=track><i class="blood" style="width:37.4%"></i><b>174,187</b></div></div>
+<div class=group>potion-retrieval-32M</div>
+<div class=row title="potion-retrieval-32M, rust: 216,150"><span>rust</span><div class=track><i class="rust" style="width:46.5%"></i><b>216,150</b></div></div>
+<div class=row title="potion-retrieval-32M, blood: 105,050"><span>blood</span><div class=track><i class="blood" style="width:22.6%"></i><b>105,050</b></div></div>
+<div class=group>potion-multilingual-128M</div>
+<div class=row title="potion-multilingual-128M, rust: 250,967"><span>rust</span><div class=track><i class="rust" style="width:53.9%"></i><b>250,967</b></div></div>
+<div class=row title="potion-multilingual-128M, blood: 138,902"><span>blood</span><div class=track><i class="blood" style="width:29.9%"></i><b>138,902</b></div></div>
 </figure>
 <figure class="box"><figcaption><h3>Time per batch of 1000</h3><p class=dim>milliseconds, lower is better.</p><div class=legend><span><i class="key rust"></i>rust</span><span><i class="key blood"></i>blood</span></div></figcaption>
 <div class=group>potion-base-8M, p50</div>
-<div class=row title="potion-base-8M, p50, rust: 2.64"><span>rust</span><div class=track><i class="rust" style="width:21.0%"></i><b>2.64</b></div></div>
-<div class=row title="potion-base-8M, p50, blood: 5.61"><span>blood</span><div class=track><i class="blood" style="width:44.7%"></i><b>5.61</b></div></div>
+<div class=row title="potion-base-8M, p50, rust: 2.64"><span>rust</span><div class=track><i class="rust" style="width:14.6%"></i><b>2.64</b></div></div>
+<div class=row title="potion-base-8M, p50, blood: 5.61"><span>blood</span><div class=track><i class="blood" style="width:31.0%"></i><b>5.61</b></div></div>
 <div class=group>potion-base-8M, p99</div>
-<div class=row title="potion-base-8M, p99, rust: 5.00"><span>rust</span><div class=track><i class="rust" style="width:39.9%"></i><b>5.00</b></div></div>
-<div class=row title="potion-base-8M, p99, blood: 10.03"><span>blood</span><div class=track><i class="blood" style="width:80.0%"></i><b>10.03</b></div></div>
+<div class=row title="potion-base-8M, p99, rust: 5.00"><span>rust</span><div class=track><i class="rust" style="width:27.7%"></i><b>5.00</b></div></div>
+<div class=row title="potion-base-8M, p99, blood: 10.03"><span>blood</span><div class=track><i class="blood" style="width:55.5%"></i><b>10.03</b></div></div>
+<div class=group>potion-retrieval-32M, p50</div>
+<div class=row title="potion-retrieval-32M, p50, rust: 4.61"><span>rust</span><div class=track><i class="rust" style="width:25.5%"></i><b>4.61</b></div></div>
+<div class=row title="potion-retrieval-32M, p50, blood: 9.43"><span>blood</span><div class=track><i class="blood" style="width:52.2%"></i><b>9.43</b></div></div>
+<div class=group>potion-retrieval-32M, p99</div>
+<div class=row title="potion-retrieval-32M, p99, rust: 7.21"><span>rust</span><div class=track><i class="rust" style="width:39.9%"></i><b>7.21</b></div></div>
+<div class=row title="potion-retrieval-32M, p99, blood: 14.45"><span>blood</span><div class=track><i class="blood" style="width:80.0%"></i><b>14.45</b></div></div>
+<div class=group>potion-multilingual-128M, p50</div>
+<div class=row title="potion-multilingual-128M, p50, rust: 3.89"><span>rust</span><div class=track><i class="rust" style="width:21.5%"></i><b>3.89</b></div></div>
+<div class=row title="potion-multilingual-128M, p50, blood: 7.03"><span>blood</span><div class=track><i class="blood" style="width:38.9%"></i><b>7.03</b></div></div>
+<div class=group>potion-multilingual-128M, p99</div>
+<div class=row title="potion-multilingual-128M, p99, rust: 7.16"><span>rust</span><div class=track><i class="rust" style="width:39.6%"></i><b>7.16</b></div></div>
+<div class=row title="potion-multilingual-128M, p99, blood: 12.18"><span>blood</span><div class=track><i class="blood" style="width:67.5%"></i><b>12.18</b></div></div>
 </figure>
 <div class="scroll"><table><tr><th class=l>model</th><th class=l>version</th><th>passages</th><th>batches</th><th>total s</th><th>texts/s</th><th>min ms</th><th>p50 ms</th><th>p95 ms</th><th>p99 ms</th><th>max ms</th><th>max diff</th></tr>
 <tr><td class=l>potion-base-8M</td><td class=l>rust</td><td>32,893,221</td><td>32,894</td><td>88.4</td><td>372,244</td><td>0.92</td><td>2.64</td><td>3.14</td><td>5.00</td><td>16.00</td><td>0</td></tr>
 <tr><td class=l>potion-base-8M</td><td class=l>blood</td><td>32,893,221</td><td>32,894</td><td>188.8</td><td>174,187</td><td>1.49</td><td>5.61</td><td>6.70</td><td>10.03</td><td>14.94</td><td>0</td></tr>
+<tr><td class=l>potion-retrieval-32M</td><td class=l>rust</td><td>32,893,221</td><td>32,894</td><td>152.2</td><td>216,150</td><td>1.30</td><td>4.61</td><td>5.25</td><td>7.21</td><td>28.60</td><td>0</td></tr>
+<tr><td class=l>potion-retrieval-32M</td><td class=l>blood</td><td>32,893,221</td><td>32,894</td><td>313.1</td><td>105,050</td><td>2.29</td><td>9.43</td><td>10.31</td><td>14.45</td><td>18.89</td><td>0</td></tr>
+<tr><td class=l>potion-multilingual-128M</td><td class=l>rust</td><td>32,893,221</td><td>32,894</td><td>131.1</td><td>250,967</td><td>1.29</td><td>3.89</td><td>4.72</td><td>7.16</td><td>22.45</td><td>0</td></tr>
+<tr><td class=l>potion-multilingual-128M</td><td class=l>blood</td><td>32,893,221</td><td>32,894</td><td>236.8</td><td>138,902</td><td>1.98</td><td>7.03</td><td>8.09</td><td>12.18</td><td>17.31</td><td>0</td></tr>
 </table></div>
-<p class=dim>Still running: potion-retrieval-32M, potion-multilingual-128M.</p>
 <p class=dim>p50, p95 and p99 are times for one batch. The gap is wider than in test 1. The pipe between Python and Blood may be part of the reason; we have not measured it.</p>
 </div>
 </section>
