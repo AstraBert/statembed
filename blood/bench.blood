@@ -32,44 +32,6 @@ priv fn parse_options(args: Vec<str>) -> Options fails { std.Malformed, std.Over
     o
 }
 
-/// Texts per task. Small chunks spread long texts over the threads.
-priv fn chunk_len(texts: u64) -> u64 needs { std.tasks.Tasks } {
-    std.num.max(texts / (std.tasks.Tasks.width() * 8), 1)
-}
-
-/// Writes the token ids of `texts[i]` to `ids[i]`, on all threads.
-priv fn tokenize(tk: statembed.Tokenizer, texts: [str], mut ids: [Vec<u32>]) needs { std.tasks.Tasks }
-    requires ids.len == texts.len {
-    let chunk = chunk_len(texts.len)
-    std.tasks.par_for_chunks_mut(mut ids, chunk, |k: u64, mut part: [Vec<u32>]| {
-        let s = statembed.Scratch.new()
-        for i in 0..part.len {
-            part[i].clear()
-            tk.encode(texts[k * chunk + i], mut s, mut part[i])
-        }
-    })
-}
-
-/// One full pass: text to embeddings, written to `out` (`texts x dim`).
-priv fn embed(table: statembed.Table, tk: statembed.Tokenizer, texts: [str], o: Options,
-    mut ids: Vec<Vec<u32>>, mut out: Vec<f32>) needs { std.tasks.Tasks } {
-    let dim = table.dim
-    let done: u64 = 0
-    while done < texts.len {
-        let end = std.num.min(done + o.batch, texts.len)
-        let n = end - done
-        tokenize(tk, texts[done..end], mut ids.items.slice_mut(0, n))
-        let chunk = chunk_len(n)
-        let batch = ids.view_of()[0u64..n]
-        std.tasks.par_for_chunks_mut(mut out.items.slice_mut(done * dim, end * dim), chunk * dim, |k: u64, mut part: [f32]| {
-            for i in 0..part.len / dim {
-                statembed.pool(table, batch[k * chunk + i].view_of(), o.normalize, mut part[i * dim..(i + 1) * dim])
-            }
-        })
-        done = end
-    }
-}
-
 pub fn main() needs { std.sys.Fs, std.sys.Env, std.sys.Stdio }
     fails { std.sys.IoError, std.Malformed, std.Overflow, std.json.Bad, statembed.BadModel } {
     let o = parse_options(std.os.args())?
@@ -93,12 +55,12 @@ pub fn main() needs { std.sys.Fs, std.sys.Env, std.sys.Stdio }
             let done: u64 = 0
             while done < texts.len() {
                 let end = std.num.min(done + o.batch, texts.len())
-                tokenize(tk, texts.view_of()[done..end], mut ids.items.slice_mut(0, end - done))
+                statembed.tokenize(tk, texts.view_of()[done..end], mut ids.items.slice_mut(0, end - done))
                 let _ = ids.len().black_box()
                 done = end
             }
             let t2 = std.perf.now_ns()
-            embed(table, tk, texts.view_of(), o, mut ids, mut out)
+            statembed.embed(table, tk, texts.view_of(), o.batch, o.normalize, mut ids, mut out)
             let t3 = std.perf.now_ns()
             if i >= o.warmup {
                 if !iters.is_empty() { iters.push(",") }
